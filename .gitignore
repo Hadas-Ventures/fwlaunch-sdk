@@ -2,3 +2,4 @@ build/
 build.log
 sdkconfig
 sdkconfig.old
+__pycache__/

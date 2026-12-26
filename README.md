@@ -15,7 +15,7 @@ Connects a device to [fwlaunch.com](https://fwlaunch.com): signed firmware updat
 ## Start
 
 1. Sign up at [app.fwlaunch.com](https://app.fwlaunch.com), make a product, and describe its commands, flags and events.
-2. Your product's code is made for it: `generated/`, the C++ for your commands, flags and events, and `tools/fwlaunch.mjs`, the command-line tool that signs, packs and uploads releases. The product's SDK page gives it as a private git repository, which brings this SDK at the version the code was made for, or as a download with both in it.
+2. Your product's code is made for it: `generated/`, the C++ for your commands, flags and events. The product's SDK page gives it as a private git repository, which brings this SDK at the version the code was made for, or as a download with both in it.
 3. Add it to your firmware, as below.
 
 The [test board](https://github.com/Hadas-Ventures/fwlaunch-test-board) is a complete Zephyr app that uses all of it, with a console you can type in. Start from it.
@@ -75,6 +75,24 @@ In an ESP-IDF project, do this in a component's `CMakeLists.txt`, after `idf_com
 
 Commands need one C++ file, because pw_rpc services are C++ classes. The rest of a C firmware can use `fwlaunch/fwlaunch.h`.
 
+## The fwlaunch command
+
+`scripts/fwlaunch.py` packs and signs releases, uploads them, and sets devices up. It needs
+Python 3.10 and the `cryptography` package, which Zephyr's and ESP-IDF's environments already
+have, and esptool to flash Espressif chips. In a west workspace that gets this SDK through its
+product's repository, it is `west fwlaunch`, which also reads the workspace's `.env`, the
+product's ID, and the build in `build/` (or `-d`). Elsewhere, run `python3 scripts/fwlaunch.py`.
+`west fwlaunch help` lists the commands.
+
+| Command | Does |
+|---|---|
+| `keygen --out release.pem` | Makes a release signing key. Add the `.pub.pem` file in the portal |
+| `pack --sign-with release.pem` | Makes a signed release bundle from a build. The key never leaves your computer |
+| `upload <bundle> [--notes "..."]` | Uploads it, for test devices first. In GitHub Actions no key is needed |
+| `factory <port>...` | Sets devices up, as below |
+
+Keys come from `FWLAUNCH_DEVELOPER_UPLOAD_KEY` and `FWLAUNCH_DEVICE_CERTIFICATE_KEY`.
+
 ## Set up devices
 
 Each device needs its own identity: a private key that only it has, a certificate for that key
@@ -88,18 +106,17 @@ const fwlaunch::zephyr::Factory* factory = fwlaunch::zephyr::ReadFactory();
 fwlaunch::zephyr::Init(fwlaunch::zephyr::ConfigFrom(*factory, roots));
 ```
 
-`fwlaunch factory`, in your product's repository as `tools/fwlaunch.mjs`, does what a factory
-station does, one device after another. It makes the device's key, gets its certificate with a
+`west fwlaunch factory` does what a factory station does, one device after another. It makes the device's key, gets its certificate with a
 factory API key, writes the factory data, and flashes the device with your firmware. Each
 device uses one certificate from the key's limit, so a leaked key cannot make endless devices.
 
 ```sh
-node --env-file=.env tools/fwlaunch.mjs factory /dev/ttyACM0 /dev/ttyACM1 \
-  --product <product ID> --revision B --brand-key release.pub.pem \
-  --firmware build/app/zephyr --batch 2027-01-line-1
+west fwlaunch factory /dev/ttyACM0 /dev/ttyACM1 \
+  --revision B --brand-key release.pub.pem --batch 2027-01-line-1
 ```
 
-It reads the factory key from `FWLAUNCH_DEVICE_CERTIFICATE_KEY`, flashes Espressif chips with
+It reads the factory key from `FWLAUNCH_DEVICE_CERTIFICATE_KEY` in the workspace's `.env`, the
+product from its repository, and the firmware from `build/`, flashes Espressif chips with
 esptool, and for other chips writes the factory data to a file with `--out` for your own tool.
 Wi-Fi is not part of it: the device's owner chooses that, after the factory.
 

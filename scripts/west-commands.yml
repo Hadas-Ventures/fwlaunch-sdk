@@ -1,0 +1,7 @@
+# Lets a west workspace that brings this SDK run: west fwlaunch help
+west-commands:
+  - file: scripts/fwlaunch_west.py
+    commands:
+      - name: fwlaunch
+        class: Fwlaunch
+        help: pack, sign and upload releases, and set devices up
