@@ -1,0 +1,5 @@
+# Lets a Zephyr project use this folder as a module. See samples/test_board/.
+name: fwlaunch
+build:
+  cmake: .
+  kconfig: ports/zephyr/Kconfig

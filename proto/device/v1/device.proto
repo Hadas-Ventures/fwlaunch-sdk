@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+// Messages between a device and the platform.
+//
+// A device connects with MQTT 3.1.1 over TLS, using its own certificate. The
+// certificate's common name is the device ID. It publishes DeviceMessage to
+// `d/<device id>/up` and subscribes to PlatformMessage on `d/<device id>/down`,
+// both at QoS 1. Messages may arrive more than once.
+//
+// IDs marked "hash" are Pigweed's 65599 hash (pw_tokenizer / pw_rpc), so names
+// never travel as text.
+package device.v1;
+
+message DeviceMessage {
+  oneof body {
+    Hello hello = 1;
+    Health health = 2;
+    ConfigApplied config_applied = 3;
+    CommandResult command_result = 4;
+    UpdateStatus update_status = 5;
+    EventBatch events = 6;
+    LogBatch logs = 7;
+    CrashReport crash = 8;
+    ExposureBatch exposures = 9;
+    UpdateCheck update_check = 10;
+  }
+}
+
+message PlatformMessage {
+  oneof body {
+    Config config = 1;
+    Command command = 2;
+    SignedManifest update = 3;
+    // The device should delete a pending update and not install it.
+    CancelUpdate cancel_update = 4;
+    // The device should start the previous firmware still saved in its spare slot.
+    SwitchBack switch_back = 5;
+    LogUpload log_upload = 6;
+  }
+}
+
+// Sent after every connection.
+message Hello {
+  string firmware_version = 1;
+  // Chip family the firmware was built for, such as "esp32c6".
+  string hardware = 2;
+  // Board revision, such as "B".
+  string revision = 3;
+  string sdk_version = 4;
+  uint64 config_version = 5;
+  // Version in the spare slot, if it can still be started. Empty otherwise.
+  string previous_version = 6;
+}
+
+message Health {
+  uint64 uptime_ms = 1;
+  uint32 free_memory_bytes = 2;
+  sint32 signal_dbm = 3;
+  // Events thrown away while offline since the last report.
+  uint32 dropped_events = 4;
+}
+
+message Config {
+  uint64 version = 1;
+  repeated FlagValue flags = 2;
+}
+
+message FlagValue {
+  // Field number in the brand's Flags message.
+  uint32 number = 1;
+  // Booleans are 0 or 1. A choice from a list is its number.
+  int64 value = 2;
+  // Set when an experiment chose this value. Sent back in an exposure.
+  uint64 assignment_id = 3;
+  // Used instead of `value` when the flag is a decimal.
+  float decimal_value = 4;
+}
+
+message ConfigApplied {
+  uint64 version = 1;
+  // Flags whose values were outside the range in the firmware. Not applied.
+  repeated uint32 rejected = 2;
+}
+
+message Command {
+  string id = 1;
+  uint64 expires_at_ms = 2;
+  // A pw_rpc request packet.
+  bytes rpc_packet = 3;
+}
+
+message CommandResult {
+  string id = 1;
+  // A pw_rpc response packet. Empty if the command expired.
+  bytes rpc_packet = 2;
+  bool expired = 3;
+}
+
+message SignedManifest {
+  // An encoded Manifest.
+  bytes manifest = 1;
+  // ECDSA P-256 with SHA-256 over `manifest`, as 64 bytes (r, s), made by the platform.
+  bytes signature = 2;
+}
+
+message Manifest {
+  string release_id = 1;
+  string product_id = 2;
+  string hardware = 3;
+  repeated string revisions = 4;
+  string version = 5;
+  // major * 1000000 + minor * 1000 + patch.
+  uint32 version_number = 6;
+  uint32 size = 7;
+  bytes sha256 = 8;
+  string url = 9;
+  uint64 expires_at_ms = 10;
+  // ECDSA P-256 with SHA-256, as 64 bytes, made by the brand over the text:
+  //   fwlaunch-firmware-v1\n<product_id>\n<hardware>\n<version>\n<sha256 in lowercase hex>\n
+  bytes brand_signature = 11;
+  // Older firmware than this must never be installed again.
+  uint32 minimum_version_number = 12;
+}
+
+// Asks for the current update, and again just before installing.
+message UpdateCheck {
+  string release_id = 1;
+}
+
+message CancelUpdate {
+  string release_id = 1;
+}
+
+message SwitchBack {
+  string release_id = 1;
+  // Only switch if the spare slot holds exactly this version.
+  string to_version = 2;
+}
+
+message UpdateStatus {
+  string release_id = 1;
+  UpdateState state = 2;
+  // Set for failures and rollbacks.
+  UpdateFailure failure = 3;
+}
+
+enum UpdateState {
+  UPDATE_STATE_UNSPECIFIED = 0;
+  UPDATE_STATE_DOWNLOADING = 1;
+  UPDATE_STATE_INSTALLED = 2;
+  // The new firmware started and passed its self-test.
+  UPDATE_STATE_CONFIRMED = 3;
+  UPDATE_STATE_FAILED = 4;
+  UPDATE_STATE_ROLLED_BACK = 5;
+}
+
+enum UpdateFailure {
+  UPDATE_FAILURE_UNSPECIFIED = 0;
+  UPDATE_FAILURE_MANIFEST_SIGNATURE = 1;
+  UPDATE_FAILURE_EXPIRED = 2;
+  UPDATE_FAILURE_WRONG_HARDWARE = 3;
+  UPDATE_FAILURE_OLD_VERSION = 4;
+  UPDATE_FAILURE_DOWNLOAD = 5;
+  UPDATE_FAILURE_HASH = 6;
+  UPDATE_FAILURE_BRAND_SIGNATURE = 7;
+  UPDATE_FAILURE_FLASH = 8;
+  UPDATE_FAILURE_SELF_TEST = 9;
+  UPDATE_FAILURE_NO_PREVIOUS = 10;
+}
+
+message EventBatch {
+  repeated Event events = 1;
+}
+
+message Event {
+  // Hash of the event's full name, such as "fernway.dusk.MoveFinished".
+  fixed32 id = 1;
+  // The encoded event message.
+  bytes payload = 2;
+  uint64 time_ms = 3;
+}
+
+message LogBatch {
+  repeated LogEntry entries = 1;
+}
+
+message LogEntry {
+  // pw_tokenizer output: a token followed by encoded arguments.
+  bytes tokenized = 1;
+  // pw_log level: 1 debug, 2 info, 3 warn, 4 error, 5 critical.
+  uint32 level = 2;
+  // Token of the module name.
+  fixed32 module = 3;
+  uint64 uptime_ms = 4;
+}
+
+message LogUpload {
+  // Send new logs until this time. Zero stops now.
+  uint64 until_ms = 1;
+}
+
+message CrashReport {
+  // Lets the platform ignore a report it has already received.
+  string id = 1;
+  string firmware_version = 2;
+  // Token of the reason, such as "Watchdog timeout".
+  fixed32 reason = 3;
+  // Return addresses, innermost first.
+  repeated uint64 frames = 4;
+  repeated LogEntry logs = 5;
+  uint64 uptime_ms = 6;
+}
+
+message ExposureBatch {
+  repeated Exposure exposures = 1;
+}
+
+message Exposure {
+  uint64 assignment_id = 1;
+  uint64 time_ms = 2;
+}

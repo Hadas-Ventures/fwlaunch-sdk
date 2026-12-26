@@ -1,0 +1,92 @@
+menuconfig FWLAUNCH
+	bool "Firmware Launch device SDK"
+	depends on BOOTLOADER_MCUBOOT
+	depends on NETWORKING
+	select CPP
+	select REQUIRES_FULL_LIBCPP
+	select FLASH
+	select FLASH_MAP
+	select FLASH_PAGE_LAYOUT
+	select STREAM_FLASH
+	select IMG_MANAGER
+	select SETTINGS
+	select REBOOT
+	select HWINFO
+	select NET_SOCKETS
+	select NET_SOCKETS_SOCKOPT_TLS
+	select TLS_CREDENTIALS
+	select DNS_RESOLVER
+	select PSA_CRYPTO
+	select PSA_WANT_ALG_SHA_256
+	select PSA_WANT_ALG_ECDSA
+	select PSA_WANT_ECC_SECP_R1_256
+	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
+	select MBEDTLS_ENABLE_HEAP
+	select MBEDTLS_SSL_SERVER_NAME_INDICATION
+	select MBEDTLS_X509_CRT_PARSE_C
+	select MBEDTLS_PEM_PARSE_C
+	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+	imply MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+	imply MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	imply MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+	imply PSA_WANT_ECC_SECP_R1_384
+	help
+	  Firmware updates, flags, experiments, events, logs, crash reports and commands. Link
+	  your firmware with the library in generated/, and call fwlaunch::zephyr::Init().
+
+if FWLAUNCH
+
+config FWLAUNCH_REVISIONS
+	string "Board revisions this firmware is for, with spaces between them"
+	help
+	  Written to zephyr.fwlaunch.json, which `fwlaunch pack` reads. Only boards of these
+	  revisions are offered this firmware. Without it, that file is not made.
+
+config FWLAUNCH_BOOTLOADER_BYTES
+	int "Part of a slot that MCUboot needs for itself, in bytes"
+	default 12288
+	help
+	  Firmware larger than the rest of the slot is refused by `fwlaunch pack`. The device
+	  works out the exact number and checks it too.
+
+config FWLAUNCH_STACK_SIZE
+	int "Stack for the SDK's thread, in bytes"
+	default 10240
+
+config FWLAUNCH_THREAD_PRIORITY
+	int "Priority of the SDK's thread"
+	default 10
+
+config FWLAUNCH_TLS_TAG
+	int "First of the two TLS credential tags that the SDK uses"
+	default 18007
+
+config FWLAUNCH_FATAL_HANDLER
+	bool "Report faults, then restart"
+	default y
+	select ARCH_STACKWALK if ARCH_HAS_STACKWALK
+	select FRAME_POINTER if RISCV
+	help
+	  Defines k_sys_fatal_error_handler(). If your firmware has its own, turn this off and
+	  call fwlaunch::zephyr::RecordFault() from it.
+
+# What the SDK needs from other parts. Your prj.conf can still change each of these.
+configdefault SETTINGS_NVS_NAME_CACHE
+	default y
+
+configdefault NVS_LOOKUP_CACHE
+	default y
+
+configdefault NET_SOCKETS_TLS_MAX_CONTEXTS
+	default 2
+
+configdefault TLS_MAX_CREDENTIALS_NUMBER
+	default 8
+
+configdefault NET_SOCKETS_CONNECT_TIMEOUT
+	default 10000
+
+configdefault ARCH_STACKWALK_MAX_FRAMES
+	default 16
+
+endif # FWLAUNCH

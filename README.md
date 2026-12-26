@@ -1,0 +1,162 @@
+# fwlaunch SDK
+
+Connects a device to [fwlaunch.com](https://fwlaunch.com): signed firmware updates in stages, flags, experiments, events, logs, crash reports and commands. It is portable C++20 built on [Pigweed](https://pigweed.dev), and does not depend on any chip.
+
+| Folder | What it is |
+|---|---|
+| `fwlaunch/` | The portable core. Your code includes `fwlaunch/client.h`, `events.h` and `flags.h` |
+| `ports/zephyr/` | Zephyr 4.5 with MCUboot. It has run staged rollouts on real ESP32-C3 boards |
+| `ports/esp_idf/` | Espressif chips, with ESP-IDF 5.5. It has run a staged rollout on real ESP32-C3 boards, and compiles for ESP32-C6 and ESP32-S3 |
+| `ports/host/` | Runs on a Linux computer, with real TLS. Files stand in for flash |
+| `ports/template/` | A starting point for your own chip |
+| `zephyr/` | Lets a Zephyr project use this repository as a module |
+| `samples/test_board/` | A complete Zephyr app for an ESP32-C3 SuperMini that uses every part of the SDK |
+| `test/` | The SDK's tests, and the pretend blind they run on |
+
+## Start
+
+1. Sign up at [app.fwlaunch.com](https://app.fwlaunch.com), make a product, and describe its commands, flags and events.
+2. On the product's SDK page, download its SDK. It is this repository plus two things made for your product: `generated/`, the C++ for your commands, flags and events, and `tools/fwlaunch.mjs`, the command-line tool that signs, packs and uploads releases. Each download matches your product as it is then, so download it again after changing the product.
+3. Add the SDK to your firmware, as below, with your `generated/` folder.
+
+The [test board](samples/test_board/README.md) shows all of it in one app, with a console you can type in.
+
+## Build and test
+
+You need CMake 3.25, Ninja, a C++20 compiler, Python 3.10 with `venv`, and OpenSSL 3. CMake downloads everything else at fixed versions and checks each download's hash.
+
+```sh
+./test.sh   # The core with a pretend device, then a pretend blind over real TLS
+```
+
+## Add it to your firmware
+
+### Zephyr
+
+List the SDK in your `west.yml`, then run `west update`:
+
+```yaml
+manifest:
+  projects:
+    - name: fwlaunch-sdk
+      url: https://github.com/Hadas-Ventures/fwlaunch-sdk
+      revision: v1.0.0
+      path: modules/lib/fwlaunch
+```
+
+In your app's `CMakeLists.txt`, after `find_package(Zephyr)`, add your product's code and link it. The library is named after your product:
+
+```cmake
+fwlaunch_generated(generated)
+target_link_libraries(app PRIVATE my_product_sdk pw_assert.check pw_log)
+```
+
+Turn it on with `CONFIG_FWLAUNCH=y`, and copy the rest of the settings from the test board's [`prj.conf`](samples/test_board/prj.conf): MCUboot, the network, TLS and storage. Put a `VERSION` file next to your `CMakeLists.txt`.
+
+### Other builds
+
+```cmake
+set(FWLAUNCH_PORT esp_idf)   # Or host, or the full path of your own port.
+add_subdirectory(fwlaunch-sdk)
+fwlaunch_generated(generated)
+target_link_libraries(firmware PRIVATE my_product_sdk)
+
+fwlaunch_firmware(firmware
+  VERSION 2.1.0 HARDWARE esp32c6 REVISIONS B C
+  SLOT_BYTES 1966080 IMAGE "${CMAKE_BINARY_DIR}/firmware.bin")
+```
+
+In an ESP-IDF project, do this in a component's `CMakeLists.txt`, after `idf_component_register()`. Link the libraries as `"$<1:my_product_sdk>"`, and `PUBLIC`, because ESP-IDF's linker script tool cannot read Pigweed's libraries and drops the linker options of private ones.
+
+`fwlaunch_firmware()` writes `firmware.tokens.csv`, the text behind the log tokens, `firmware.symbols.txt`, the function names for crash reports, and `firmware.fwlaunch.json`, which `fwlaunch pack` reads. Paths in it are relative, so another computer can pack the build. The build fails if the firmware has no log tokens.
+
+`fwlaunch_firmware()` is called for you in a Zephyr app.
+
+Commands need one C++ file, because pw_rpc services are C++ classes. The rest of a C firmware can use `fwlaunch/fwlaunch.h`.
+
+## Write a port
+
+Copy `ports/template/` and fill in each function. `fwlaunch/port.h` says what each one must do. The parts that matter most:
+
+- **Save** must survive a power cut: afterwards, Load returns the old or the new value.
+- **The boot loader** must go back by itself if new firmware restarts before it confirms.
+- **Retained memory** must keep its content through a crash, so the next start can report it.
+- **TLS** must check the server's certificate and name.
+
+## How updates work
+
+```mermaid
+stateDiagram-v2
+  [*] --> Downloading: Signed offer passes every check
+  Downloading --> Downloading: Connection or power lost, continues
+  Downloading --> Checking: Hash matches
+  Checking --> Restarting: Platform still wants it
+  Checking --> [*]: Cancelled
+  Restarting --> Trial
+  Trial --> Confirmed: Self-test passes
+  Trial --> RolledBack: Self-test fails or it restarts
+```
+
+- **Checks before downloading:** platform signature, expiry, product, hardware, revision, version, your signature, size.
+- **Checks before installing:** the hash, a fresh offer from the platform, and both signatures again.
+- **Asking again:** the device sends `UpdateCheck` after connecting, before installing (every 60 seconds until answered), and when a download link is refused.
+- **Failures:** after eight tries without progress it reports a failed download. Firmware that failed is not tried again under the same release.
+- **Switching back** works only while the spare slot still holds the older version. Starting another download erases it.
+- **No clock, no updates:** until the time is set, offers wait and commands count as expired.
+- **Downloads** use HTTPS. Plain HTTP works only if the port allows it, which only the host port does. The server must support range requests. Redirects are not followed.
+
+## Other behaviour
+
+- **Flags:** each message holds the full set. A flag left out returns to the firmware's own value. An out-of-range value is refused and reported, and the last good one stays. A choice from a list is a C++ `enum class`. In C, decimals use `fwlaunch_flag_get_float()` and `fwlaunch_flag_use_float()`.
+- **Experiments:** a device counts only once it calls `flags::Use()`. `Get()` does not count.
+- **Events** wait in 4 KB of memory while offline. When it is full, the oldest are dropped and counted. They do not survive a restart.
+- **Logs** stay in 3.8 KB of memory. They leave the device only on request or with a crash.
+- **Crashes:** `PW_CHECK` and `PW_CRASH` are reported after the next start, with the last logs. Logs written before `fwlaunch::Start()` are not kept. A fault before the SDK is first used restarts the device without a report. On Espressif's RISC-V chips, set `CONFIG_ESP_SYSTEM_USE_FRAME_POINTER=y` to get the functions that led to a crash; it added 6% to a sample firmware.
+- **Commands** run one at a time on the SDK's thread and must answer before returning. A repeated command runs once.
+
+| Limit | Value |
+|---|---|
+| Message | 4096 bytes |
+| Update offer | 2048 bytes |
+| Flags | 64 |
+| One event | 128 bytes |
+| One log | 256 bytes |
+| Command answer | 320 bytes |
+
+## The pretend blind
+
+`./test.sh` builds a blind that runs on your computer, for trying the SDK without a board:
+
+```sh
+build/test/dusk/dusk_device \
+  --host 127.0.0.1 --port 8883 --ca ca.pem --cert device.pem --key device.key \
+  --device-id ID --product-id ID \
+  --platform-key platform.pub.pem --brand-key brand.pub.pem \
+  --state DIR --firmware-version 2.1.0 --hardware esp32c6 --revision B
+```
+
+`DIR` holds its flash and settings. `--firmware-version` counts only the first time. After that, the version comes from the installed image. Killing the program is like cutting the power.
+
+| Option | Effect |
+|---|---|
+| `--crash-after MS` | Crashes once, that long after power on |
+| `--fail-self-test` | Every new version fails its self-test |
+| `--move-every MS` | Moves to a random position again and again |
+| `--trial-ms MS` | How long new firmware runs before its self-test. 2000 if not set |
+| `--health-every MS` | Time between health reports. 300000 if not set |
+| `--retry-max MS` | Longest wait before connecting again. 5000 if not set |
+
+Type `move 40`, `light 50000`, `block 1`, `block 0` or `crash` while it runs. It prints lines such as `[dusk] started 2.1.0`, `[dusk] connected` and `[dusk] position 40 speed 100`.
+
+### Firmware images for it
+
+An image is a text header, an empty line, then any bytes:
+
+```
+FWLAUNCH-IMAGE 1
+version=2.2.0
+self_test=fail
+
+```
+
+`version` is required. `self_test=fail` and `crash_after_ms=500` are optional, and make that version misbehave. The program itself does not change: the header decides how it acts. A file without this header is treated as firmware that cannot start, so the device returns to the old version.

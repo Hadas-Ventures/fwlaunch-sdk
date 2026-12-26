@@ -1,0 +1,33 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "fwlaunch-sdk",
+      "version": "0.1.0"
+    },
+    {
+      "type": "library",
+      "name": "pigweed",
+      "version": "0930c2ecbfafb83cd678f449d78f27f4438336ea",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "purl": "pkg:github/google/pigweed@0930c2ecbfafb83cd678f449d78f27f4438336ea"
+    },
+    {
+      "type": "library",
+      "name": "nanopb",
+      "version": "0.4.9.1",
+      "licenses": [{ "license": { "id": "Zlib" } }],
+      "purl": "pkg:github/nanopb/nanopb@0.4.9.1"
+    },
+    {
+      "type": "library",
+      "name": "coreMQTT",
+      "version": "2.3.1",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:github/FreeRTOS/coreMQTT@v2.3.1"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+// Options a brand's .proto file can use.
+package fwlaunch;
+
+import "google/protobuf/descriptor.proto";
+
+message Range {
+  int64 min = 1;
+  int64 max = 2;
+}
+
+// A remotely changeable value. The device uses `default` until told otherwise,
+// and refuses anything outside `min` to `max`. These hold every whole number a
+// flag can have exactly. Choices from a list have no range.
+message Flag {
+  double default = 1;
+  double min = 2;
+  double max = 3;
+}
+
+extend google.protobuf.FieldOptions {
+  Range range = 50001;
+  Flag flag = 50002;
+}
+
+extend google.protobuf.MethodOptions {
+  // The brand's own apps and servers may call this method.
+  bool public = 50003;
+}

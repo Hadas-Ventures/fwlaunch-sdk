@@ -1,0 +1,4 @@
+# Used on the build computer only, to turn .proto files into C++.
+grpcio-tools==1.86.1
+protobuf==7.36.1
+setuptools==80.9.0

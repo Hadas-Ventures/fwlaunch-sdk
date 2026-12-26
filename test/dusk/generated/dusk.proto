@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package fernway.dusk;
+
+import "fwlaunch/options.proto";
+
+service Dusk {
+  rpc SetPosition(SetPositionRequest) returns (SetPositionResponse) {
+    option (fwlaunch.public) = true;
+  }
+  rpc SetGlareGuard(SetGlareGuardRequest) returns (SetGlareGuardResponse) {
+    option (fwlaunch.public) = true;
+  }
+  rpc RunMotorSelfTest(RunMotorSelfTestRequest) returns (RunMotorSelfTestResponse);
+}
+
+message SetPositionRequest {
+  uint32 percent_closed = 1 [(fwlaunch.range) = {min: 0, max: 100}];
+}
+
+message SetPositionResponse {}
+
+message SetGlareGuardRequest {
+  bool enabled = 1;
+}
+
+message SetGlareGuardResponse {}
+
+message RunMotorSelfTestRequest {
+  uint32 seconds = 1 [(fwlaunch.range) = {min: 1, max: 30}];
+}
+
+message RunMotorSelfTestResponse {}
+
+message Flags {
+  uint32 motor_speed_pct = 1 [(fwlaunch.flag) = {default: 100, min: 40, max: 100}];
+  uint32 glare_lux = 2 [(fwlaunch.flag) = {default: 40000, min: 5000, max: 90000}];
+  int32 position_offset_pct = 3 [(fwlaunch.flag) = {default: 0, min: -10, max: 10}];
+  float light_smoothing = 4 [(fwlaunch.flag) = {default: 1, min: 0.05, max: 1}];
+  enum GlareAction {
+    GLARE_ACTION_ONLY_REPORT = 0;
+    GLARE_ACTION_CLOSE_PARTLY = 1;
+    GLARE_ACTION_CLOSE_FULLY = 2;
+  }
+  GlareAction glare_action = 5 [(fwlaunch.flag) = {default: 1}];
+}
+
+message MoveFinished {
+  uint32 duration_ms = 1;
+  uint32 peak_current_ma = 2;
+}
+
+message GlareGuardAdjusted {
+  uint32 lux = 1;
+}
+
+message MoveBlocked {
+  uint32 percent_closed = 1;
+}

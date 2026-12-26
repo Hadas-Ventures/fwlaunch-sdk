@@ -1,0 +1,2 @@
+# These are read by our tools, never by the device, so nanopb generates nothing.
+fwlaunch.* skip_message:true type:FT_IGNORE
