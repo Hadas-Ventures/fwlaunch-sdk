@@ -357,7 +357,15 @@ def flash(port: str, plan: FlashPlan, factory: str) -> None:
     except ImportError as error:
         raise Problem("Install esptool to flash Espressif chips: pip install esptool") from error
     files = [part for pair in [*plan.files, (plan.factory_at, factory)] for part in pair]
-    esptool.main(["--chip", plan.chip, "--port", port, "write-flash", "--erase-all", *files])
+    # esptool 4, in older ESP-IDF environments, spells it with an underscore.
+    write = "write_flash" if str(getattr(esptool, "__version__", "5")).startswith("4") else "write-flash"
+    try:
+        esptool.main(["--chip", plan.chip, "--port", port, write, "--erase-all", *files])
+    except SystemExit as error:
+        if error.code not in (0, None):
+            raise Problem(f"Could not flash {port}. See esptool's message above.") from error
+    except Exception as error:  # esptool's FatalError, and serial port errors
+        raise Problem(f"Could not flash {port}: {error}") from error
 
 
 def factory(
@@ -405,7 +413,11 @@ def factory(
             with os.fdopen(handle, "wb") as file:
                 file.write(data)
             if port and plan:
-                flash(port, plan, target)
+                try:
+                    flash(port, plan, target)
+                except Problem as problem:
+                    # The platform already made the device, and counted its certificate.
+                    raise Problem(f"{problem} Device {answer['device_id']} was not set up.") from problem
                 os.remove(target)
             print(f"{port}: device {answer['device_id']}" if port else f"Device {answer['device_id']}")
             devices.append(str(answer["device_id"]))
