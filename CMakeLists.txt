@@ -6,7 +6,7 @@
 #
 # Then add your product's generated code: fwlaunch_generated(generated)
 #
-# A Zephyr project adds it as a module instead. See samples/test_board/.
+# A Zephyr project adds it as a module instead, usually through its product's repository.
 cmake_minimum_required(VERSION 3.25)
 if(ZEPHYR_BASE AND NOT CONFIG_FWLAUNCH)
   return()
@@ -52,7 +52,7 @@ endif()
 target_link_libraries(fwlaunch INTERFACE fwlaunch.port)
 
 # A downloaded SDK has its product's code in generated/. Apps add their own with
-# fwlaunch_generated(), as the samples do.
+# fwlaunch_generated(), as a product's repository does.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/CMakeLists.txt")
   fwlaunch_generated(generated)
   return()

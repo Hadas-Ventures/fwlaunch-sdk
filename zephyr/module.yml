@@ -1,4 +1,4 @@
-# Lets a Zephyr project use this folder as a module. See samples/test_board/.
+# Lets a Zephyr project use this folder as a module. A product's repository depends on it.
 name: fwlaunch
 build:
   cmake: .

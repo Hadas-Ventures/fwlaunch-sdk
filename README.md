@@ -10,16 +10,15 @@ Connects a device to [fwlaunch.com](https://fwlaunch.com): signed firmware updat
 | `ports/host/` | Runs on a Linux computer, with real TLS. Files stand in for flash |
 | `ports/template/` | A starting point for your own chip |
 | `zephyr/` | Lets a Zephyr project use this repository as a module |
-| `samples/test_board/` | A complete Zephyr app for an ESP32-C3 SuperMini that uses every part of the SDK |
 | `test/` | The SDK's tests, and the pretend blind they run on |
 
 ## Start
 
 1. Sign up at [app.fwlaunch.com](https://app.fwlaunch.com), make a product, and describe its commands, flags and events.
-2. On the product's SDK page, download its SDK. It is this repository plus two things made for your product: `generated/`, the C++ for your commands, flags and events, and `tools/fwlaunch.mjs`, the command-line tool that signs, packs and uploads releases. Each download matches your product as it is then, so download it again after changing the product.
-3. Add the SDK to your firmware, as below, with your `generated/` folder.
+2. Your product's code is made for it: `generated/`, the C++ for your commands, flags and events, and `tools/fwlaunch.mjs`, the command-line tool that signs, packs and uploads releases. The product's SDK page gives it as a private git repository, which brings this SDK at the version the code was made for, or as a download with both in it.
+3. Add it to your firmware, as below.
 
-The [test board](samples/test_board/README.md) shows all of it in one app, with a console you can type in.
+The [test board](https://github.com/Hadas-Ventures/fwlaunch-test-board) is a complete Zephyr app that uses all of it, with a console you can type in. Start from it.
 
 ## Build and test
 
@@ -33,25 +32,27 @@ You need CMake 3.25, Ninja, a C++20 compiler, Python 3.10 with `venv`, and OpenS
 
 ### Zephyr
 
-List the SDK in your `west.yml`, then run `west update`:
+List your product's repository in your `west.yml`, with the address and version from its SDK page, then run `west update`. Importing it brings this SDK too:
 
 ```yaml
 manifest:
   projects:
-    - name: fwlaunch-sdk
-      url: https://github.com/Hadas-Ventures/fwlaunch-sdk
-      revision: v1.0.0
-      path: modules/lib/fwlaunch
+    - name: my_product-fwlaunch
+      url: https://api.fwlaunch.com/git/<product ID>.git
+      revision: v1
+      path: modules/lib/my_product-fwlaunch
+      import: true
 ```
 
-In your app's `CMakeLists.txt`, after `find_package(Zephyr)`, add your product's code and link it. The library is named after your product:
+Git signs in with an API key of the product that may read the SDK. In your app's `CMakeLists.txt`, after `find_package(Zephyr)`, link the library, which is named after your product:
 
 ```cmake
-fwlaunch_generated(generated)
 target_link_libraries(app PRIVATE my_product_sdk pw_assert.check pw_log)
 ```
 
-Turn it on with `CONFIG_FWLAUNCH=y`, and copy the rest of the settings from the test board's [`prj.conf`](samples/test_board/prj.conf): MCUboot, the network, TLS and storage. Put a `VERSION` file next to your `CMakeLists.txt`.
+Turn it on with `CONFIG_FWLAUNCH=y`, and copy the rest of the settings from the test board's [`prj.conf`](https://github.com/Hadas-Ventures/fwlaunch-test-board/blob/main/app/prj.conf): MCUboot, the network, TLS and storage. Put a `VERSION` file next to your `CMakeLists.txt`.
+
+Without the product's repository, list this one at a version tag, path `modules/lib/fwlaunch`, and add your downloaded `generated/` folder with `fwlaunch_generated(generated)`.
 
 ### Other builds
 
