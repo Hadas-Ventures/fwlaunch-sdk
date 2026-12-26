@@ -2,7 +2,7 @@
 if(NOT CONFIG_FWLAUNCH)
   message(FATAL_ERROR "The zephyr port only builds inside a Zephyr project with CONFIG_FWLAUNCH=y")
 endif()
-add_library(fwlaunch.port STATIC connection.cc port.cc storage.cc)
+add_library(fwlaunch.port STATIC connection.cc factory.cc port.cc storage.cc)
 target_include_directories(fwlaunch.port PUBLIC public)
 target_compile_options(fwlaunch.port PRIVATE ${FWLAUNCH_WARNINGS})
 target_link_libraries(fwlaunch.port PUBLIC fwlaunch PRIVATE pw_tokenizer MCUBOOT_BOOTUTIL kernel)

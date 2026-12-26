@@ -75,6 +75,34 @@ In an ESP-IDF project, do this in a component's `CMakeLists.txt`, after `idf_com
 
 Commands need one C++ file, because pw_rpc services are C++ classes. The rest of a C firmware can use `fwlaunch/fwlaunch.h`.
 
+## Set up devices
+
+Each device needs its own identity: a private key that only it has, a certificate for that key
+from the platform, and whom to trust. A factory writes these once, to a partition the firmware
+never writes, so every device runs the same image. The layout is in
+[`ports/zephyr/public/fwlaunch_zephyr/factory.h`](ports/zephyr/public/fwlaunch_zephyr/factory.h),
+and the firmware reads it with `fwlaunch::zephyr::ReadFactory()`:
+
+```cpp
+const fwlaunch::zephyr::Factory* factory = fwlaunch::zephyr::ReadFactory();
+fwlaunch::zephyr::Init(fwlaunch::zephyr::ConfigFrom(*factory, roots));
+```
+
+`fwlaunch factory`, in your product's repository as `tools/fwlaunch.mjs`, does what a factory
+station does, one device after another. It makes the device's key, gets its certificate with a
+factory API key, writes the factory data, and flashes the device with your firmware. Each
+device uses one certificate from the key's limit, so a leaked key cannot make endless devices.
+
+```sh
+node --env-file=.env tools/fwlaunch.mjs factory /dev/ttyACM0 /dev/ttyACM1 \
+  --product <product ID> --revision B --brand-key release.pub.pem \
+  --firmware build/app/zephyr --batch 2027-01-line-1
+```
+
+It reads the factory key from `FWLAUNCH_DEVICE_CERTIFICATE_KEY`, flashes Espressif chips with
+esptool, and for other chips writes the factory data to a file with `--out` for your own tool.
+Wi-Fi is not part of it: the device's owner chooses that, after the factory.
+
 ## Write a port
 
 Copy `ports/template/` and fill in each function. `fwlaunch/port.h` says what each one must do. The parts that matter most:
