@@ -160,3 +160,7 @@ self_test=fail
 ```
 
 `version` is required. `self_test=fail` and `crash_after_ms=500` are optional, and make that version misbehave. The program itself does not change: the header decides how it acts. A file without this header is treated as firmware that cannot start, so the device returns to the old version.
+
+## License
+
+[Apache 2.0](LICENSE). The parts it downloads have their own licenses: see [LICENSES.md](LICENSES.md).

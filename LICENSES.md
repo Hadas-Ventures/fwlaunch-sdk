@@ -1,5 +1,7 @@
 # Licenses
 
+The SDK itself is under the Apache License 2.0, in [LICENSE](LICENSE). Include it with your product.
+
 Your firmware contains these parts. CMake downloads them at the versions in `cmake/third_party.cmake`, and each download includes the full license text.
 
 | Part | Version | License | What you must do |
