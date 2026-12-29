@@ -88,7 +88,7 @@ product's ID, and the build in `build/` (or `-d`). Elsewhere, run `python3 scrip
 |---|---|
 | `keygen --out release.pem` | Makes a release signing key. Add the `.pub.pem` file in the portal |
 | `pack --sign-with release.pem` | Makes a signed release bundle from a build. The key never leaves your computer |
-| `upload <bundle> [--notes "..."]` | Uploads it, for test devices first. In GitHub Actions no key is needed |
+| `upload <bundle> [--notes "..."]` | Uploads it. Someone then starts it on test devices, unless the key or repository may do that too. In GitHub Actions no key is needed |
 | `factory <port>...` | Sets devices up, as below |
 
 Keys come from `FWLAUNCH_DEVELOPER_UPLOAD_KEY` and `FWLAUNCH_DEVICE_CERTIFICATE_KEY`.

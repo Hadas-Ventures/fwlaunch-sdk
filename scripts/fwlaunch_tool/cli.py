@@ -510,7 +510,10 @@ def main(args: list[str]) -> None:
         bundle = Path(need(targets[0] if targets else None, "the bundle")).read_bytes()
         product = need(values.product, "--product")
         answer = call(f"/releases?{urllib.parse.urlencode(query)}", product, bundle, UPLOAD_KEY)
-        print(f"Uploaded. Test devices will get it now.\n{answer['url']}")
+        if answer.get("on_test_devices"):
+            print(f"Uploaded, and started on test devices.\n{answer['url']}")
+        else:
+            print(f"Uploaded. Start it on test devices in the portal:\n{answer['url']}")
     elif command == "factory":
         factory(
             ports=targets,
