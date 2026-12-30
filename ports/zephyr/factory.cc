@@ -40,8 +40,11 @@ const Factory* ReadFactory() {
 #endif
 }
 
-Config ConfigFrom(const Factory& factory, std::string_view roots) {
-  const std::string_view ca = factory.ca[0] != '\0' ? std::string_view(factory.ca) : roots;
+Config ConfigFrom(const Factory& factory, std::string_view roots,
+                  std::string_view download_roots) {
+  const bool own = factory.ca[0] != '\0';
+  const std::string_view ca = own ? std::string_view(factory.ca) : roots;
+  const std::string_view download_ca = own || download_roots.empty() ? ca : download_roots;
   return {
       .device_id = factory.device_id,
       .certificate_pem = factory.certificate,
@@ -50,7 +53,7 @@ Config ConfigFrom(const Factory& factory, std::string_view roots) {
       .brand_key = factory.brand_key,
       .gateway_host = factory.gateway_host,
       .gateway_ca_pem = ca,
-      .download_ca_pem = ca,
+      .download_ca_pem = download_ca,
       .product_id = factory.product_id,
       .revision = factory.revision,
   };

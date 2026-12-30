@@ -103,8 +103,13 @@ and the firmware reads it with `fwlaunch::zephyr::ReadFactory()`:
 
 ```cpp
 const fwlaunch::zephyr::Factory* factory = fwlaunch::zephyr::ReadFactory();
-fwlaunch::zephyr::Init(fwlaunch::zephyr::ConfigFrom(*factory, roots));
+fwlaunch::zephyr::Init(fwlaunch::zephyr::ConfigFrom(*factory, platform_roots, download_roots));
 ```
+
+The roots are the certificate authorities of the platform and of the server firmware is
+downloaded from, used when the factory data names none. Give each connection only its own: both
+are open during a download, and each keeps a copy of its roots in mbedTLS's heap. Six roots for
+each made the ESP32-C3's 80 KB heap run out while checking the download server.
 
 `west fwlaunch factory` does what a factory station does, one device after another. It makes the device's key, gets its certificate with a
 factory API key, writes the factory data, and flashes the device with your firmware. Each

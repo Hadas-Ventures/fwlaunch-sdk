@@ -47,7 +47,11 @@ struct Factory {
 // Null if the partition is missing, or does not hold factory data of this kind.
 const Factory* ReadFactory();
 
-// The settings for Init(). `roots` are used when the factory gave no certificate authority.
-Config ConfigFrom(const Factory& factory, std::string_view roots);
+// The settings for Init(). When the factory gave no certificate authority, the platform is checked
+// against `roots` and downloads against `download_roots`, or `roots` if that is empty. Give each
+// only what it needs: both connections are open during a download, and each keeps its own copy of
+// its roots in mbedTLS's heap.
+Config ConfigFrom(const Factory& factory, std::string_view roots,
+                  std::string_view download_roots = {});
 
 }  // namespace fwlaunch::zephyr
