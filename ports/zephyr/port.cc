@@ -116,7 +116,7 @@ bool ZephyrPort::Init(const Config& config) {
   identity_.gateway_host = config_.gateway_host;
   identity_.gateway_port = config_.gateway_port;
   identity_.firmware_version = running_version_;
-  identity_.hardware = config_.hardware.empty() ? CONFIG_SOC : config_.hardware;
+  identity_.hardware = CONFIG_FWLAUNCH_HARDWARE;  // The same as in the bundle.
   identity_.revision = config_.revision;
   return true;
 }

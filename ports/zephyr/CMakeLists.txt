@@ -2,6 +2,11 @@
 if(NOT CONFIG_FWLAUNCH)
   message(FATAL_ERROR "The zephyr port only builds inside a Zephyr project with CONFIG_FWLAUNCH=y")
 endif()
+string(LENGTH "${CONFIG_FWLAUNCH_HARDWARE}" _hardware_size)
+if(NOT CONFIG_FWLAUNCH_HARDWARE MATCHES "^[a-z0-9][a-z0-9_.-]*$" OR _hardware_size GREATER 40)
+  message(FATAL_ERROR "CONFIG_FWLAUNCH_HARDWARE is \"${CONFIG_FWLAUNCH_HARDWARE}\". Use 1 to 40 "
+    "lower case letters, digits, dots, dashes and underscores, starting with a letter or digit")
+endif()
 add_library(fwlaunch.port STATIC connection.cc factory.cc port.cc storage.cc)
 target_include_directories(fwlaunch.port PUBLIC public)
 target_compile_options(fwlaunch.port PRIVATE ${FWLAUNCH_WARNINGS})
@@ -24,7 +29,7 @@ if(CONFIG_FWLAUNCH_REVISIONS)
   set(_name "${CONFIG_KERNEL_BIN_NAME}")
   fwlaunch_firmware_files("${_name}"
     ELF "${ZEPHYR_BINARY_DIR}/${_name}.elf" OUT "${ZEPHYR_BINARY_DIR}"
-    VERSION "${_version}" HARDWARE "${CONFIG_SOC}" REVISIONS ${_revisions}
+    VERSION "${_version}" HARDWARE "${CONFIG_FWLAUNCH_HARDWARE}" REVISIONS ${_revisions}
     SLOT_BYTES "${_slot_bytes}" IMAGE "${ZEPHYR_BINARY_DIR}/${_name}.signed.bin"
     COMMANDS _commands)
   set_property(GLOBAL APPEND PROPERTY extra_post_build_commands ${_commands})

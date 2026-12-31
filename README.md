@@ -52,6 +52,8 @@ target_link_libraries(app PRIVATE my_product_sdk pw_assert.check pw_log)
 
 Turn it on with `CONFIG_FWLAUNCH=y`, and copy the rest of the settings from the test board's [`prj.conf`](https://github.com/Hadas-Ventures/fwlaunch-test-board/blob/main/app/prj.conf): MCUboot, the network, TLS and storage. Put a `VERSION` file next to your `CMakeLists.txt`.
 
+The platform tells kinds of boards apart by a name, which is the chip's, such as `esp32c3`. If you sell two kinds on the same chip, give each its own with `CONFIG_FWLAUNCH_HARDWARE="lamp_pro"`. The bundle and the device both use it.
+
 Without the product's repository, list this one at a version tag, path `modules/lib/fwlaunch`, and add your downloaded `generated/` folder with `fwlaunch_generated(generated)`.
 
 ### Other builds

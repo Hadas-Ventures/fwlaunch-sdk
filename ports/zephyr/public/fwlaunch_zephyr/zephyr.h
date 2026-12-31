@@ -31,7 +31,6 @@ struct Config {
   std::string_view product_id = {};
 
   std::string_view revision;          // Board revision, such as "B".
-  std::string_view hardware = {};     // Empty uses the chip, such as "esp32c3".
   int32_t (*signal_dbm)() = nullptr;  // Wi-Fi or Thread signal, if you like.
 };
 

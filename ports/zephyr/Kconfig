@@ -42,6 +42,17 @@ config FWLAUNCH_REVISIONS
 	  Written to zephyr.fwlaunch.json, which `fwlaunch pack` reads. Only boards of these
 	  revisions are offered this firmware. Without it, that file is not made.
 
+config FWLAUNCH_HARDWARE
+	string "Name of the hardware this firmware is for"
+	default SOC
+	help
+	  What the platform tells kinds of boards apart by. The device reports it, and
+	  zephyr.fwlaunch.json carries it, so a device is only offered firmware of the same name.
+	  The chip's name does for most products. Give each kind its own if you sell two on the
+	  same chip. Up to 40 lower case letters, digits, dots, dashes and underscores, starting
+	  with a letter or digit. Do not change it once devices are sold: they would no longer
+	  take updates made under the old name.
+
 config FWLAUNCH_BOOTLOADER_BYTES
 	int "Part of a slot that MCUboot needs for itself, in bytes"
 	default 12288
