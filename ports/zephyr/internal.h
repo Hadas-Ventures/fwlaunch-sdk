@@ -11,6 +11,11 @@
 
 namespace fwlaunch::zephyr {
 
+#ifdef CONFIG_FWLAUNCH_OPENTHREAD
+// The addresses to try for a server, best first, and how many there are. In thread.cc.
+size_t FindOverThread(const char* host, uint16_t port, pw::span<net_sockaddr_in6> out);
+#endif
+
 class SocketConnection : public Connection {
  public:
   // No tag means no TLS.
@@ -20,6 +25,9 @@ class SocketConnection : public Connection {
   void Close() override;
 
  private:
+  void TryAddress(const net_sockaddr* address, net_socklen_t size, const char* name,
+                  const sec_tag_t* tag);
+
   int fd_ = -1;
 };
 

@@ -11,11 +11,18 @@
 #if CONFIG_MBEDTLS_HEAP_SIZE < 70000
 #error "Set CONFIG_MBEDTLS_HEAP_SIZE=80000, for a connection to the platform and a download"
 #endif
+#if defined(CONFIG_FWLAUNCH_OPENTHREAD) && CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT < 32
+#error "Set CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32. Two TLS connections and OpenThread share them"
+#endif
 
 namespace fwlaunch::zephyr {
 namespace {
 
+#ifdef CONFIG_FWLAUNCH_OPENTHREAD
+constexpr int kTimeoutMs = 30'000;  // Thread is slow, and slower through several devices.
+#else
 constexpr int kTimeoutMs = 10'000;
+#endif
 constexpr sec_tag_t kPlatformTag = CONFIG_FWLAUNCH_TLS_TAG;
 constexpr sec_tag_t kDownloadTag = CONFIG_FWLAUNCH_TLS_TAG + 1;
 
@@ -47,32 +54,54 @@ pw::Result<Connection*> ZephyrPort::Connect(ConnectionKind kind, std::string_vie
 pw::Status SocketConnection::Open(std::string_view host, uint16_t port, const sec_tag_t* tag) {
   Close();
   char name[128];
-  char service[6];
   if (host.size() >= sizeof(name)) return pw::Status::InvalidArgument();
   std::memcpy(name, host.data(), host.size());
   name[host.size()] = '\0';
+#ifdef CONFIG_FWLAUNCH_OPENTHREAD
+  net_sockaddr_in6 addresses[2];
+  const size_t count = FindOverThread(name, port, addresses);
+  for (size_t i = 0; i < count && fd_ < 0; ++i) {
+    TryAddress(reinterpret_cast<const net_sockaddr*>(&addresses[i]), sizeof(addresses[i]), name,
+               tag);
+  }
+#else
+  char service[6];
   std::snprintf(service, sizeof(service), "%u", port);
   zsock_addrinfo hints{};
   hints.ai_socktype = NET_SOCK_STREAM;
   zsock_addrinfo* found = nullptr;
   if (zsock_getaddrinfo(name, service, &hints, &found) != 0) return pw::Status::Unavailable();
-
-  for (const zsock_addrinfo* address = found; address != nullptr; address = address->ai_next) {
-    fd_ = zsock_socket(address->ai_family, NET_SOCK_STREAM,
-                       tag ? int{NET_IPPROTO_TLS_1_2} : int{NET_IPPROTO_TCP});
-    if (fd_ < 0) continue;
-    // Without these the server would not be checked, so a failure ends the attempt.
-    const int check = ZSOCK_TLS_PEER_VERIFY_REQUIRED;
-    const bool ready =
-        tag == nullptr ||
-        (zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, tag, sizeof(*tag)) == 0 &&
-         zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, name, host.size() + 1) == 0 &&
-         zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &check, sizeof(check)) == 0);
-    if (ready && zsock_connect(fd_, address->ai_addr, address->ai_addrlen) == 0) break;
-    Close();
+  for (const zsock_addrinfo* address = found; address != nullptr && fd_ < 0;
+       address = address->ai_next) {
+    TryAddress(address->ai_addr, address->ai_addrlen, name, tag);
   }
   zsock_freeaddrinfo(found);
+#endif
   return fd_ >= 0 ? pw::OkStatus() : pw::Status::Unavailable();
+}
+
+// Leaves fd_ open if it worked.
+void SocketConnection::TryAddress(const net_sockaddr* address, net_socklen_t size,
+                                  const char* name, const sec_tag_t* tag) {
+  fd_ = zsock_socket(address->sa_family, NET_SOCK_STREAM,
+                     tag ? int{NET_IPPROTO_TLS_1_2} : int{NET_IPPROTO_TCP});
+  if (fd_ < 0) return;
+#ifdef CONFIG_NET_TCP_KEEPALIVE
+  // The platform's connection has its own pings. Without this, a download whose border router
+  // restarted would wait for ever.
+  if (tag == nullptr || *tag != kPlatformTag) {
+    const int on = 1;
+    zsock_setsockopt(fd_, ZSOCK_SOL_SOCKET, ZSOCK_SO_KEEPALIVE, &on, sizeof(on));
+  }
+#endif
+  // Without these the server would not be checked, so a failure ends the attempt.
+  const int check = ZSOCK_TLS_PEER_VERIFY_REQUIRED;
+  const bool ready =
+      tag == nullptr ||
+      (zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, tag, sizeof(*tag)) == 0 &&
+       zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, name, std::strlen(name) + 1) == 0 &&
+       zsock_setsockopt(fd_, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &check, sizeof(check)) == 0);
+  if (!ready || zsock_connect(fd_, address, size) != 0) Close();
 }
 
 pw::StatusWithSize SocketConnection::Read(pw::ByteSpan out, uint32_t wait_ms) {

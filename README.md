@@ -5,7 +5,7 @@ Connects a device to [fwlaunch.com](https://fwlaunch.com): signed firmware updat
 | Folder | What it is |
 |---|---|
 | `fwlaunch/` | The portable core. Your code includes `fwlaunch/client.h`, `events.h` and `flags.h` |
-| `ports/zephyr/` | Zephyr 4.5 with MCUboot. It has run staged rollouts on real ESP32-C3 boards |
+| `ports/zephyr/` | Zephyr 4.5 with MCUboot. It has run staged rollouts on real ESP32-C3 boards. Over Thread it compiles for ESP32-C6, and has not run on a board yet |
 | `ports/esp_idf/` | Espressif chips, with ESP-IDF 5.5. It has run a staged rollout on real ESP32-C3 boards, and compiles for ESP32-C6 and ESP32-S3 |
 | `ports/host/` | Runs on a Linux computer, with real TLS. Files stand in for flash |
 | `ports/template/` | A starting point for your own chip |
@@ -53,6 +53,14 @@ target_link_libraries(app PRIVATE my_product_sdk pw_assert.check pw_log)
 Turn it on with `CONFIG_FWLAUNCH=y`, and copy the rest of the settings from the test board's [`prj.conf`](https://github.com/Hadas-Ventures/fwlaunch-test-board/blob/main/app/prj.conf): MCUboot, the network, TLS and storage. Put a `VERSION` file next to your `CMakeLists.txt`.
 
 The platform tells kinds of boards apart by a name, which is the chip's, such as `esp32c3`. If you sell two kinds on the same chip, give each its own with `CONFIG_FWLAUNCH_HARDWARE="lamp_pro"`. The bundle and the device both use it.
+
+#### Over Thread
+
+With `CONFIG_NET_L2_OPENTHREAD=y`, every connection goes over the Thread network. Joining it is your app's part, as joining Wi-Fi is. The SDK finds servers with OpenThread's DNS client, waits longer for a slow network, and notices when a download's connection dies. Start from the test board's [settings for the ESP32-C6](https://github.com/Hadas-Ventures/fwlaunch-test-board/blob/main/app/boards/esp32c6_devkitc_esp32c6_hpcore.conf), and add `openthread` to the Zephyr modules in your `west.yml`.
+
+- **NAT64:** Thread has only IPv6, and fwlaunch.com has only an IPv4 address. So the home's border router must offer NAT64. Thread 1.4 requires it of border routers, but older ones may not have it. `GetThreadReach()` in [`fwlaunch_zephyr/thread.h`](ports/zephyr/public/fwlaunch_zephyr/thread.h) says what the network offers, so your app can tell its owner.
+- **DNS:** the SDK asks the border router first, then Google's public DNS.
+- **The time:** `getaddrinfo()` does not know the border router's DNS server. Find your time server with `ResolveOverThread()`.
 
 Without the product's repository, list this one at a version tag, path `modules/lib/fwlaunch`, and add your downloaded `generated/` folder with `fwlaunch_generated(generated)`.
 

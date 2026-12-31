@@ -72,6 +72,23 @@ config FWLAUNCH_TLS_TAG
 	int "First of the two TLS credential tags that the SDK uses"
 	default 18007
 
+config FWLAUNCH_OPENTHREAD
+	bool "Reach servers over Thread"
+	default y
+	depends on NET_L2_OPENTHREAD
+	select OPENTHREAD_DNS_CLIENT
+	select OPENTHREAD_SLAAC
+	# Public certificate authorities use these. OpenThread's security settings hide the
+	# prompts of mbedTLS's, so your prj.conf cannot turn them on.
+	imply PSA_WANT_ALG_SHA_384
+	imply PSA_WANT_ALG_RSA_PKCS1V15_SIGN
+	imply PSA_WANT_ALG_RSA_PSS
+	imply PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY
+	help
+	  Every connection goes over the Thread network. Servers that have only an IPv4 address,
+	  such as fwlaunch.com, are reached through NAT64 in the border router. Turn it off if
+	  your firmware has Thread for something else, and reaches the internet another way.
+
 config FWLAUNCH_FATAL_HANDLER
 	bool "Report faults, then restart"
 	default y
@@ -96,6 +113,29 @@ configdefault TLS_MAX_CREDENTIALS_NUMBER
 
 configdefault NET_SOCKETS_CONNECT_TIMEOUT
 	default 10000
+
+# Thread carries about 100 kbit/s at best, and an answer can take half a second.
+configdefault NET_SOCKETS_TLS_CONNECT_TIMEOUT
+	default 25000 if FWLAUNCH_OPENTHREAD
+
+configdefault NET_TCP_INIT_RETRANSMISSION_TIMEOUT
+	default 1000 if FWLAUNCH_OPENTHREAD
+
+# With the longer wait, this many tries still end within half a minute.
+configdefault NET_TCP_RETRY_COUNT
+	default 6 if FWLAUNCH_OPENTHREAD
+
+configdefault NET_TCP_KEEPALIVE
+	default y if FWLAUNCH_OPENTHREAD
+
+configdefault NET_TCP_KEEPIDLE_DEFAULT
+	default 30 if FWLAUNCH_OPENTHREAD
+
+configdefault NET_TCP_KEEPINTVL_DEFAULT
+	default 10 if FWLAUNCH_OPENTHREAD
+
+configdefault NET_TCP_KEEPCNT_DEFAULT
+	default 6 if FWLAUNCH_OPENTHREAD
 
 configdefault ARCH_STACKWALK_MAX_FRAMES
 	default 16
