@@ -89,6 +89,15 @@ config FWLAUNCH_OPENTHREAD
 	  such as fwlaunch.com, are reached through NAT64 in the border router. Turn it off if
 	  your firmware has Thread for something else, and reaches the internet another way.
 
+config FWLAUNCH_ESP32_ENHANCED_ACK
+	bool "Acknowledge what newer Thread routers send to an Espressif chip"
+	default y
+	depends on FWLAUNCH_OPENTHREAD && IEEE802154_ESP32
+	help
+	  Zephyr 4.5's radio driver cannot do this, and a board without it often joins the network
+	  but does not learn the way to the internet. Turn it off if your Zephyr has its own
+	  esp_ieee802154_enh_ack_generator(): the linker then says that there are two.
+
 config FWLAUNCH_FATAL_HANDLER
 	bool "Report faults, then restart"
 	default y
