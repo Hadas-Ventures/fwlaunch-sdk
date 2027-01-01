@@ -330,6 +330,22 @@ TEST(Update, ContinuesABrokenDownload) {
   EXPECT_NE(device.port.server.requests[1].find("bytes=147456-199999"), std::string::npos);
 }
 
+// The Wi-Fi can go away without a word, so nothing says that the connection is dead.
+TEST(Update, ContinuesASilentDownload) {
+  self_test_passes = true;
+  // Halfway through the firmware, and before the server answered at all.
+  for (size_t body : {size_t{150'000}, size_t{0}}) {
+    Device device;
+    device.port.server.stall_after = body;
+    Serve(device, Release{});
+    device.Run(300);  // Half a minute is not long enough to give up on a slow network.
+    EXPECT_EQ(device.port.server.requests.size(), 1u);
+    device.Run(1000);
+    EXPECT_EQ(device.Updates(), "1 2 3");
+    EXPECT_EQ(device.port.server.requests.size(), 2u);
+  }
+}
+
 TEST(Update, WorksWithoutRangeSupport) {
   self_test_passes = true;
   Device device;

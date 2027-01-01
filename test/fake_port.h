@@ -45,11 +45,14 @@ class FileServer : public Connection {
   Bytes file;
   int status = 206;
   size_t drop_after = SIZE_MAX;  // Bytes of body before the connection breaks, once.
+  size_t stall_after = SIZE_MAX;  // The same, but nothing says that it broke, once.
   std::vector<std::string> requests;
 
-  void Open() { request_.clear(), response_.clear(), sent_ = 0; }
+  void Open() { request_.clear(), response_.clear(), sent_ = 0, silent_ = false; }
   pw::StatusWithSize Read(pw::ByteSpan out, uint32_t) override {
-    if (sent_ == response_.size()) return pw::StatusWithSize::OutOfRange();
+    if (sent_ == response_.size()) {
+      return silent_ ? pw::StatusWithSize(0) : pw::StatusWithSize::OutOfRange();
+    }
     const size_t size = std::min({out.size(), response_.size() - sent_, size_t{1000}});
     std::copy_n(response_.begin() + static_cast<long>(sent_), size, out.begin());
     sent_ += size;
@@ -75,8 +78,9 @@ class FileServer : public Connection {
     }
     response_ = ToBytes(head + "\r\n");
     if (status >= 300) return;
-    const size_t size = std::min(file.size() - start, drop_after);
-    drop_after = SIZE_MAX;
+    const size_t size = std::min({file.size() - start, drop_after, stall_after});
+    silent_ = stall_after != SIZE_MAX;
+    drop_after = stall_after = SIZE_MAX;
     response_.insert(response_.end(), file.begin() + static_cast<long>(start),
                      file.begin() + static_cast<long>(start + size));
   }
@@ -84,6 +88,7 @@ class FileServer : public Connection {
   std::string request_;
   Bytes response_;
   size_t sent_ = 0;
+  bool silent_ = false;
 };
 
 class FakePort : public Port {

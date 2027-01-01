@@ -9,6 +9,10 @@
 namespace fwlaunch {
 namespace {
 
+// A connection can die without a word, for example when the Wi-Fi goes away. TLS gives
+// nothing until a whole record arrived, up to 16 KB, so a slow network needs time.
+constexpr uint32_t kSilenceMs = 60'000;
+
 bool StartsWithIgnoringCase(std::string_view text, std::string_view lower) {
   if (text.size() < lower.size()) return false;
   for (size_t i = 0; i < lower.size(); ++i) {
@@ -96,7 +100,20 @@ pw::Status Download::Open(std::string_view url, uint32_t offset, uint32_t size) 
       return status;
     }
   }
+  heard_ms_ = port_.UptimeMs();
   return pw::OkStatus();
+}
+
+pw::StatusWithSize Download::Receive(pw::ByteSpan out, uint32_t wait_ms) {
+  const pw::StatusWithSize result = connection_->Read(out, wait_ms);
+  if (!result.ok()) return result;
+  const uint64_t now = port_.UptimeMs();
+  if (result.size() > 0) {
+    heard_ms_ = now;
+  } else if (now - heard_ms_ >= kSilenceMs) {
+    return pw::StatusWithSize::DeadlineExceeded();
+  }
+  return result;
 }
 
 pw::Status Download::HeaderLine(std::string_view line) {
@@ -124,7 +141,7 @@ pw::Status Download::ReadHeaders(uint32_t wait_ms) {
   // buffers underneath.
   while (true) {
     std::byte next;
-    const pw::StatusWithSize result = connection_->Read(pw::ByteSpan(&next, 1), wait_ms);
+    const pw::StatusWithSize result = Receive(pw::ByteSpan(&next, 1), wait_ms);
     if (!result.ok()) return result.status();
     if (result.size() == 0) return pw::Status::Unavailable();
     const char c = static_cast<char>(next);
@@ -167,7 +184,7 @@ pw::StatusWithSize Download::Read(pw::ByteSpan out, uint32_t wait_ms) {
     }
   }
   const size_t wanted = skip_ > 0 ? std::min<size_t>(skip_, out.size()) : out.size();
-  const pw::StatusWithSize result = connection_->Read(out.first(wanted), wait_ms);
+  const pw::StatusWithSize result = Receive(out.first(wanted), wait_ms);
   if (!result.ok()) {
     Close();
     return pw::StatusWithSize(result.status(), 0);
