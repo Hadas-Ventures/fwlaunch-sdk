@@ -23,10 +23,12 @@ HELP = """\
 fwlaunch keygen --out my-key.pem
     Makes a signing key. Keep it private, and add the .pub.pem file in the portal.
 
-fwlaunch pack <firmware.fwlaunch.json> --product <id> --sign-with my-key.pem [--out file]
+fwlaunch pack <firmware.fwlaunch.json>... --product <id> --sign-with my-key.pem [--out file]
               [--version 2.1.0] [--sbom file]
     Makes a signed release bundle from the file that the SDK's build writes. Signing happens
     here, and the key is never uploaded. With --version, stops if the build has another one.
+    -d <build folder> finds the file in a build. For a product made with several kinds of
+    hardware, give each one's build, such as -d build/c3 -d build/c6: one bundle holds them all.
     The bill of materials lists the SDK's own parts unless you give a CycloneDX file.
 
 fwlaunch upload <bundle> --product <id> [--notes "What changed"] [--matter-certified]
@@ -163,14 +165,10 @@ def _symbols(text: str) -> list[dict[str, object]]:
     return found
 
 
-def pack(
-    build: str,
-    product: str,
-    key: str,
-    version: str | None = None,
-    sbom: str | None = None,
-    out: str | None = None,
-) -> str:
+def _pack_build(
+    build: str, product: str, key: str, version: str | None, sbom: str | None
+) -> tuple[str, str, dict[str, bytes]]:
+    """A signed build: its version, its hardware, and its files in the bundle."""
     hashes, serialization, ec, decode_dss_signature = _crypto()
     build_file = Path(build)
     if not build_file.exists():
@@ -207,18 +205,50 @@ def pack(
     if info.get("slotBytes"):
         manifest["slot_size"] = info["slotBytes"]
     symbols = _symbols(at(info["symbols"]).read_text()) if info.get("symbols") else []
-    bundle = _zip(
-        {
-            "manifest.json": json.dumps(manifest, separators=(",", ":")).encode(),
-            "firmware.bin": firmware,
-            "tokens.csv": at(info["tokens"]).read_bytes(),
-            "sbom.json": Path(sbom or SDK_ROOT / "sbom.json").read_bytes(),
-            "symbols.json": json.dumps(symbols, separators=(",", ":")).encode(),
-        }
-    )
-    target = out or f"{info['version']}-{info['hardware']}.fwlaunch"
-    Path(target).write_bytes(bundle)
-    return target
+    files = {
+        "manifest.json": json.dumps(manifest, separators=(",", ":")).encode(),
+        "firmware.bin": firmware,
+        "tokens.csv": at(info["tokens"]).read_bytes(),
+        "sbom.json": Path(sbom or SDK_ROOT / "sbom.json").read_bytes(),
+        "symbols.json": json.dumps(symbols, separators=(",", ":")).encode(),
+    }
+    return info["version"], info["hardware"], files
+
+
+def pack(
+    builds: list[str],
+    product: str,
+    key: str,
+    version: str | None = None,
+    sbom: str | None = None,
+    out: str | None = None,
+) -> tuple[str, str, list[str]]:
+    """Writes one bundle, with a build for each kind of hardware. Returns its path, its version
+    and the hardware in it."""
+    packed: dict[str, dict[str, bytes]] = {}
+    sources: dict[str, str] = {}
+    release = ""
+    for build in builds:
+        found, hardware, files = _pack_build(build, product, key, version, sbom)
+        if packed and found != release:
+            raise Problem(
+                f"A bundle is one version, but {builds[0]} is {release} and {build} is {found}."
+            )
+        if hardware in packed:
+            raise Problem(f"{sources[hardware]} and {build} are both for {hardware}.")
+        release = found
+        packed[hardware] = files
+        sources[hardware] = build
+    names = sorted(packed)
+    if len(names) == 1:
+        contents = packed[names[0]]
+        target = out or f"{release}-{names[0]}.fwlaunch"
+    else:
+        # Each build in a folder of its own.
+        contents = {f"{kind}/{name}": data for kind in names for name, data in packed[kind].items()}
+        target = out or f"{release}.fwlaunch"
+    Path(target).write_bytes(_zip(contents))
+    return target, release, names
 
 
 # ---------- The platform ----------
@@ -275,8 +305,11 @@ def call(path: str, product: str, body: bytes | dict, key: str) -> dict:
         ok = False
     except urllib.error.URLError as error:
         raise Problem(f"Could not reach {api_address()}: {error.reason}") from error
-    for check in answer.get("checks", []):
-        print(f"{'pass' if check['passed'] else 'FAIL'}  {check['name']}: {check['detail']}")
+    checks = answer.get("checks", [])
+    several = len({check.get("hardware") for check in checks}) > 1
+    for check in checks:
+        name = f"{check['hardware']}, {check['name']}" if several else check["name"]
+        print(f"{'pass' if check['passed'] else 'FAIL'}  {name}: {check['detail']}")
     if not ok:
         raise Problem(str(answer["error"]))
     return answer
@@ -454,18 +487,16 @@ def parser() -> argparse.ArgumentParser:
         "--env-file",
     ]:
         parse.add_argument(option)
-    parse.add_argument("-d", "--build-dir")
+    parse.add_argument("-d", "--build-dir", action="append")
     parse.add_argument("--security", action="store_true")
     parse.add_argument("--matter-certified", action="store_true")
     parse.add_argument("-h", "--help", action="store_true")
     return parse
 
 
-def built(build_dir: str | None, wanted: str) -> Path | None:
+def built(build_dir: str, wanted: str) -> Path:
     """The zephyr folder of the app in a build, found by a file it holds, such as
     flasher_args.json. Sysbuild puts each image in a folder of its own."""
-    if not build_dir:
-        return None
     root = Path(build_dir)
     for folder in [root / "zephyr", *sorted(root.glob("*/zephyr"))]:
         if any(folder.glob(wanted)):
@@ -480,25 +511,27 @@ def main(args: list[str]) -> None:
         read_env_file(values.env_file)
     # west fwlaunch gives these from the workspace.
     values.product = values.product or os.environ.get("FWLAUNCH_PRODUCT")
-    values.build_dir = values.build_dir or os.environ.get("FWLAUNCH_BUILD_DIR")
+    default_build = os.environ.get("FWLAUNCH_BUILD_DIR")
+    build_dirs = values.build_dir or ([default_build] if default_build else [])
     command, targets = values.command, values.targets
     if values.help:
         command = "help"
     if command == "keygen":
         keygen(need(values.out, "--out"))
     elif command == "pack":
-        if not targets and (folder := built(values.build_dir, "*.fwlaunch.json")):
-            found = sorted(folder.glob("*.fwlaunch.json"))
-            targets = [str(found[0])]
-        out = pack(
-            build=need(targets[0] if targets else None, "the .fwlaunch.json file"),
+        if not targets:
+            folders = [built(folder, "*.fwlaunch.json") for folder in build_dirs]
+            targets = [str(sorted(folder.glob("*.fwlaunch.json"))[0]) for folder in folders]
+        need(targets[0] if targets else None, "the .fwlaunch.json file")
+        out, version, hardware = pack(
+            builds=targets,
             product=need(values.product, "--product"),
             key=need(values.sign_with, "--sign-with"),
             version=values.version,
             sbom=values.sbom,
             out=values.out,
         )
-        print(f"Wrote {out}")
+        print(f"Wrote {out}: {version} for {', '.join(hardware)}")
     elif command == "upload":
         query = {}
         if values.notes:
@@ -515,12 +548,15 @@ def main(args: list[str]) -> None:
         else:
             print(f"Uploaded. Start it on test devices in the portal:\n{answer['url']}")
     elif command == "factory":
+        if len(build_dirs) > 1:
+            raise Problem("Devices are set up with one build. Give -d once.")
+        build = built(build_dirs[0], "flasher_args.json") if build_dirs else None
         factory(
             ports=targets,
             product=need(values.product, "--product"),
             revision=need(values.revision, "--revision"),
             brand_key=need(values.brand_key, "--brand-key"),
-            firmware=values.firmware or str(built(values.build_dir, "flasher_args.json") or "") or None,
+            firmware=values.firmware or (str(build) if build else None),
             batch=values.batch,
             out=values.out,
             ca=values.ca,

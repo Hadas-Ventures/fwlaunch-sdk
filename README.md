@@ -97,7 +97,7 @@ product's ID, and the build in `build/` (or `-d`). Elsewhere, run `python3 scrip
 | Command | Does |
 |---|---|
 | `keygen --out release.pem` | Makes a release signing key. Add the `.pub.pem` file in the portal |
-| `pack --sign-with release.pem` | Makes a signed release bundle from a build. The key never leaves your computer |
+| `pack --sign-with release.pem` | Makes a signed release bundle from a build. The key never leaves your computer. For several kinds of hardware, name each build, as in `-d build/c3 -d build/c6`: one bundle holds them all |
 | `upload <bundle> [--notes "..."]` | Uploads it. Someone then starts it on test devices, unless the key or repository may do that too. In GitHub Actions no key is needed |
 | `factory <port>...` | Sets devices up, as below |
 
