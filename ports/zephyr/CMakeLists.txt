@@ -21,7 +21,9 @@ target_compile_options(fwlaunch.port PRIVATE ${FWLAUNCH_WARNINGS})
 target_link_libraries(fwlaunch.port PUBLIC fwlaunch PRIVATE pw_tokenizer MCUBOOT_BOOTUTIL kernel)
 add_dependencies(fwlaunch.port zephyr_generated_headers)
 # Keeps the text of log tokens in the ELF file, outside the firmware.
-zephyr_linker_sources(SECTIONS "$ENV{PW_ROOT}/pw_tokenizer/pw_tokenizer_zephyr.ld")
+if(NOT CONFIG_PIGWEED_TOKENIZER)  # With it, Pigweed does this.
+  zephyr_linker_sources(SECTIONS "$ENV{PW_ROOT}/pw_tokenizer/pw_tokenizer_zephyr.ld")
+endif()
 
 # Zephyr makes the firmware's target itself, so this makes the files for `fwlaunch pack` too.
 if(CONFIG_FWLAUNCH_REVISIONS)

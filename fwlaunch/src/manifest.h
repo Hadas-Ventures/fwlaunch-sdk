@@ -13,7 +13,7 @@ inline constexpr size_t kMaxManifestBytes = 2048;
 inline constexpr size_t kMaxIdBytes = 64;
 inline constexpr size_t kMaxVersionBytes = 32;
 
-// Same numbers as device.v1.UpdateState and UpdateFailure.
+// Same numbers as fwlaunch.device.v1.UpdateState and UpdateFailure.
 enum class UpdateState : uint8_t {
   kNone = 0,
   kDownloading = 1,

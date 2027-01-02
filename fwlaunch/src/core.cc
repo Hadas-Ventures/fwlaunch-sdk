@@ -15,7 +15,7 @@
 
 namespace fwlaunch {
 namespace {
-namespace proto = device::v1::pwpb;
+namespace proto = ::fwlaunch::device::v1::pwpb;
 
 // The platform puts this channel number in every pw_rpc packet.
 constexpr uint32_t kRpcChannel = 1;

@@ -20,7 +20,7 @@
 
 namespace fwlaunch {
 
-namespace proto = device::v1::pwpb;
+namespace proto = ::fwlaunch::device::v1::pwpb;
 using Kind = proto::DeviceMessage::Fields;
 
 // The SDK's own logs go through these. The tests below use their own ports.

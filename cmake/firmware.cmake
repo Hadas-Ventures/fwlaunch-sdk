@@ -50,7 +50,7 @@ function(fwlaunch_firmware_files NAME)
 ")
   set(${arg_COMMANDS}
     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=$ENV{PW_ROOT}/pw_tokenizer/py"
-            "${FWLAUNCH_TOOLS_DIR}/bin/python3" -W ignore -m pw_tokenizer.database
+            "${FWLAUNCH_PYTHON}" -W ignore -m pw_tokenizer.database
             create --force --database "${_tokens}" "${arg_ELF}"
     COMMAND "${CMAKE_COMMAND}" "-DTOKENS=${_tokens}" "-DELF=${arg_ELF}"
             -P "${FWLAUNCH_ROOT_DIR}/cmake/check_tokens.cmake"

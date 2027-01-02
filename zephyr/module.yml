@@ -3,3 +3,7 @@ name: fwlaunch
 build:
   cmake: .
   kconfig: ports/zephyr/Kconfig
+  # Your project must have these two in its manifest.
+  depends:
+    - pigweed
+    - nanopb

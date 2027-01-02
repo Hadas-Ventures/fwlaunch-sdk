@@ -16,6 +16,7 @@ menuconfig FWLAUNCH
 	select NET_SOCKETS_SOCKOPT_TLS
 	select TLS_CREDENTIALS
 	select DNS_RESOLVER
+	select NANOPB
 	select PSA_CRYPTO
 	select PSA_WANT_ALG_SHA_256
 	select PSA_WANT_ALG_ECDSA

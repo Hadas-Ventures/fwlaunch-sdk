@@ -22,7 +22,7 @@ The [test board](https://github.com/Hadas-Ventures/fwlaunch-test-board) is a com
 
 ## Build and test
 
-You need CMake 3.25, Ninja, a C++20 compiler, Python 3.10 with `venv`, and OpenSSL 3. CMake downloads everything else at fixed versions and checks each download's hash.
+You need CMake 3.25, Ninja, a C++20 compiler, Python 3.10 with `venv`, and OpenSSL 3. CMake downloads everything else for these tests, Pigweed too, at fixed versions and checks each download's hash.
 
 ```sh
 ./test.sh   # The core with a pretend device, then a pretend blind over real TLS
@@ -30,9 +30,34 @@ You need CMake 3.25, Ninja, a C++20 compiler, Python 3.10 with `venv`, and OpenS
 
 ## Add it to your firmware
 
+### Pigweed
+
+The SDK is built on Pigweed and does not bring it: your project does. So a project that already
+uses Pigweed keeps one copy, at its own version. The SDK is tested with commit
+`0930c2ecbfafb83cd678f449d78f27f4438336ea`.
+
+- **On Zephyr**, Pigweed and nanopb are modules in your `west.yml`, as below. Without them, Zephyr
+  stops and names the one that is missing.
+- **In other builds**, set `FWLAUNCH_PIGWEED_DIR`, or `PW_ROOT` in the environment, to Pigweed's
+  folder. If your build adds Pigweed itself, do that before you add the SDK.
+
+If you have Pigweed only because of this SDK, its settings come from
+[`cmake/pigweed_defaults.cmake`](cmake/pigweed_defaults.cmake): `PW_LOG` lines go to the platform,
+and a failed `PW_CHECK` becomes a crash report. A Zephyr app includes that file before
+`find_package(Zephyr)`. Other builds do it for you.
+
+If you have settings of your own, they stay. Then:
+
+- **Logs** reach the platform if `pw_log_tokenized` is your log backend. Choose
+  `fwlaunch.log_handler` as its handler, or call `fwlaunch::RecordLog()` from your own. Keep
+  Zephyr's own logs out of Pigweed: Zephyr's network code does not compile with them in it.
+- **Calls** need what `pw_rpc` needs, such as a mutex, unless you choose `fwlaunch.pigweed_config`.
+- **Code generation** uses the `python3` and `protoc` that Pigweed's setup put on your `PATH`. The
+  defaults file instead makes the SDK a private set of these in the build folder.
+
 ### Zephyr
 
-List your product's repository in your `west.yml`, with the address and version from its SDK page, then run `west update`. Importing it brings this SDK too:
+List your product's repository in your `west.yml`, with the address and version from its SDK page, then run `west update`. Importing it brings this SDK too. Add Pigweed, and `nanopb` to the modules you import from Zephyr:
 
 ```yaml
 manifest:
@@ -42,11 +67,19 @@ manifest:
       revision: v1
       path: modules/lib/my_product-fwlaunch
       import: true
+    - name: pigweed
+      url: https://github.com/google/pigweed
+      revision: 0930c2ecbfafb83cd678f449d78f27f4438336ea
+      path: modules/lib/pigweed
 ```
 
-Git signs in with an API key of the product that may read the SDK. In your app's `CMakeLists.txt`, after `find_package(Zephyr)`, link the library, which is named after your product:
+Git signs in with an API key of the product that may read the SDK. In your app's `CMakeLists.txt`, link the library, which is named after your product:
 
 ```cmake
+# Only if you have no Pigweed settings of your own:
+include(<workspace>/modules/lib/fwlaunch/cmake/pigweed_defaults.cmake)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(my_firmware)
 target_link_libraries(app PRIVATE my_product_sdk pw_assert.check pw_log)
 ```
 
@@ -68,6 +101,7 @@ Without the product's repository, list this one at a version tag, path `modules/
 
 ```cmake
 set(FWLAUNCH_PORT esp_idf)   # Or host, or the full path of your own port.
+set(FWLAUNCH_PIGWEED_DIR "${CMAKE_SOURCE_DIR}/third_party/pigweed")
 add_subdirectory(fwlaunch-sdk)
 fwlaunch_generated(generated)
 target_link_libraries(firmware PRIVATE my_product_sdk)

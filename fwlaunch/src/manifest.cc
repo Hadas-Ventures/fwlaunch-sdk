@@ -5,7 +5,7 @@
 
 namespace fwlaunch {
 namespace {
-namespace proto = device::v1::pwpb;
+namespace proto = ::fwlaunch::device::v1::pwpb;
 
 pw::ConstByteSpan Bytes(std::string_view text) {
   return pw::as_bytes(pw::span<const char>(text.data(), text.size()));

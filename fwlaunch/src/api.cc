@@ -46,6 +46,7 @@ pw::Status Start(const Options& options) {
 bool Connected() { return started && GetSession().connected(); }
 
 void CheckInEvery(uint32_t interval_ms) { GetCore().SetCheckIn(interval_ms); }
+void RecordLog(uint32_t metadata, pw::ConstByteSpan message) { GetCore().Log(metadata, message); }
 void CheckInNow() { GetCore().AskForCheckIn(); }
 
 int64_t flags::internal::Read(uint32_t index, int64_t default_value, bool used) {

@@ -9,7 +9,7 @@ syntax = "proto3";
 //
 // IDs marked "hash" are Pigweed's 65599 hash (pw_tokenizer / pw_rpc), so names
 // never travel as text.
-package device.v1;
+package fwlaunch.device.v1;
 
 message DeviceMessage {
   oneof body {

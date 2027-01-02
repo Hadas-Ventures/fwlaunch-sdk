@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "fwlaunch/flags.h"
+#include "pw_bytes/span.h"
 #include "pw_rpc/service.h"
 #include "pw_span/span.h"
 #include "pw_status/status.h"
@@ -57,5 +58,10 @@ void CheckInEvery(uint32_t interval_ms);
 
 // Starts a check-in now, or within a few seconds.
 void CheckInNow();
+
+// Keeps a log line for the platform, as Pigweed's tokenized log handler gets it. Only for a
+// project with a log handler of its own, which calls this too, from any thread. Like PW_CRASH,
+// a line of level fatal records a crash and restarts the device.
+void RecordLog(uint32_t metadata, pw::ConstByteSpan message);
 
 }  // namespace fwlaunch
