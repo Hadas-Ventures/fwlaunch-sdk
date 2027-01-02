@@ -331,6 +331,20 @@ void Updater::OnSwitchBack(std::string_view release_id, std::string_view to_vers
 
 // --- Steady work ---------------------------------------------------------------
 
+bool Updater::wants_network() const {
+  switch (stage_) {
+    case Stage::kIdle: return waiting_for_clock_ || (switching_ && Ready());
+    // While the brand puts the update off, the battery matters more. It continues next time.
+    case Stage::kDownloading:
+    case Stage::kChecking: return Ready();
+    // The platform hears soon how it went.
+    case Stage::kStarting:
+    case Stage::kRestarting:
+    case Stage::kTrial: return true;
+  }
+  return false;
+}
+
 void Updater::Tick(bool online) {
   const uint64_t now = port_.UptimeMs();
   if (waiting_for_clock_ && port_.UnixTimeMs() != 0) {

@@ -29,6 +29,8 @@ class Core {
   void Log(uint32_t metadata, pw::ConstByteSpan tokenized);
   void RegisterService(pw::rpc::Service& service);
   void RecordCrash(uint32_t reason, pw::span<const uint64_t> frames);
+  void SetCheckIn(uint32_t interval_ms) { check_in_ms_ = interval_ms; }
+  void AskForCheckIn() { check_in_asked_ = true; }
 
   // --- The SDK's thread ---
   // Loads saved settings and finishes any update. Call once, before the rest.
@@ -43,6 +45,17 @@ class Core {
   pw::ConstByteSpan NextMessage();
   void Delivered();
   void NotDelivered();
+
+  uint32_t check_in_ms() const { return check_in_ms_; }
+  bool TakeCheckInRequest() {
+    // Two steps, because small chips have no instruction for both. A request in between is for
+    // the check-in that starts now.
+    if (!check_in_asked_) return false;
+    check_in_asked_ = false;
+    return true;
+  }
+  // Whether nothing waits on either side, so a check-in can end.
+  bool Finished();
 
   Port& port() { return port_; }
   const Product& product() const { return product_; }
@@ -136,6 +149,7 @@ class Core {
   // Makes the retained memory usable, unless it already holds valid content.
   void PrepareRetained();
   void LoadConfig();
+  bool HasLogsToSend();
   void HandleConfig(pw::ConstByteSpan message);
   void HandleCommand(pw::ConstByteSpan message);
   void AddLog(const LogHeader& header, pw::ConstByteSpan tokenized);
@@ -177,6 +191,12 @@ class Core {
   uint64_t logs_until_ms_ = 0;
   uint32_t logs_to_skip_ = 0;  // Records in the ring already uploaded or not wanted.
   uint64_t next_health_ms_ = 0;
+
+  // Check-ins.
+  std::atomic<uint32_t> check_in_ms_ = 0;
+  std::atomic<bool> check_in_asked_ = false;
+  uint32_t told_check_in_ms_ = 0;  // What the last Hello said.
+  bool caught_up_ = false;         // The platform has nothing more for us.
 
   bool started_ = false;
   bool send_hello_ = false;

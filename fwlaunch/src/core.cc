@@ -369,11 +369,29 @@ void Core::Start(const Options& options) {
 void Core::Tick(bool online) {
   updater_.Tick(online);
   if (port_.UptimeMs() >= next_health_ms_) send_health_ = true;
+  // Otherwise the platform would wrongly call the device silent, or never notice that it is.
+  if (online && told_check_in_ms_ != check_in_ms_) send_hello_ = true;
+}
+
+bool Core::HasLogsToSend() {
+  const uint64_t now = port_.UnixTimeMs();
+  return now != 0 && logs_until_ms_ > now && logs_.count() > logs_to_skip_;
+}
+
+bool Core::Finished() {
+  if (!caught_up_ || send_hello_ || send_config_applied_ || send_health_ || send_crash_ ||
+      result_count_ > 0 || sent_ != Sent::kNothing || updater_.pending_status() != nullptr ||
+      updater_.wants_check() || updater_.wants_network()) {
+    return false;
+  }
+  Guard guard(port_);
+  return exposure_count_ == 0 && events_.count() == 0 && !HasLogsToSend();
 }
 
 void Core::OnConnected() {
   send_hello_ = true;
   send_health_ = true;
+  caught_up_ = false;
   updater_.OnConnected();
 }
 
@@ -419,11 +437,13 @@ void Core::HandleMessage(pw::ConstByteSpan message) {
         }
         Guard guard(port_);
         const bool active = logs_until_ms_ > port_.UnixTimeMs();
-        // Only logs written after this request, unless one was already running.
-        if (!active) logs_to_skip_ = static_cast<uint32_t>(logs_.count());
+        // Only logs written after this request, unless one was already running. A device that
+        // checks in would have hardly any, so it sends what it kept since the last time.
+        if (!active) logs_to_skip_ = check_in_ms_ > 0 ? 0 : static_cast<uint32_t>(logs_.count());
         logs_until_ms_ = until;
         break;
       }
+      case Fields::kCaughtUp: caught_up_ = true; break;
     }
   }
 }
@@ -450,6 +470,8 @@ pw::ConstByteSpan Core::NextMessage() {
     if (port_.spare() == SpareSlot::kReady) {
       hello.WritePreviousVersion(port_.SpareVersion()).IgnoreError();
     }
+    told_check_in_ms_ = check_in_ms_;
+    hello.WriteCheckInSeconds((told_check_in_ms_ + 999) / 1000).IgnoreError();
   } else if (result_count_ > 0) {
     sending = Sent::kResult;
     const Result& result = results_[0];
@@ -481,6 +503,7 @@ pw::ConstByteSpan Core::NextMessage() {
   } else if (updater_.wants_check()) {
     sending = Sent::kUpdateCheck;
     updater_.CheckSent();
+    caught_up_ = false;
     auto body = encoder.GetUpdateCheckEncoder();
     body.WriteReleaseId(updater_.check_release_id()).IgnoreError();
   } else if (send_health_) {
@@ -523,8 +546,7 @@ pw::ConstByteSpan Core::NextMessage() {
             .IgnoreError();
         event.WriteTimeMs(UnixTimeAt(header.uptime_ms)).IgnoreError();
       }
-    } else if (logs_until_ms_ > port_.UnixTimeMs() && port_.UnixTimeMs() != 0 &&
-               logs_.count() > logs_to_skip_) {
+    } else if (HasLogsToSend()) {
       sending = Sent::kLogs;
       std::byte record[sizeof(LogHeader) + kMaxLogBytes];
       size_t budget = message_.size() - 64;

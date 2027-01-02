@@ -30,6 +30,9 @@ class Updater {
   // Whether to call Tick again straight away.
   bool busy() const { return stage_ == Stage::kDownloading && download_.open(); }
 
+  // Whether an update still needs the platform or a server now.
+  bool wants_network() const;
+
   void OnConnected();
   void OnManifest(pw::ConstByteSpan manifest, pw::ConstByteSpan signature);
   void OnCancel(std::string_view release_id);

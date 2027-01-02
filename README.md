@@ -144,6 +144,33 @@ Copy `ports/template/` and fill in each function. `fwlaunch/port.h` says what ea
 - **Retained memory** must keep its content through a crash, so the next start can report it.
 - **TLS** must check the server's certificate and name.
 
+## Devices on a battery
+
+A device that stays connected keeps its radio on, which empties a small battery in days. Tell the
+SDK to check in instead: it connects, sends the events that waited, gets new flags, updates and
+settings, and disconnects.
+
+```cpp
+fwlaunch::CheckInEvery(24 * 3'600'000);  // On battery: once a day.
+fwlaunch::Start({
+    .ready_for_update = [] { return battery_percent > 30; },
+    .network = [](bool on) { on ? WifiConnect() : WifiOff(); },
+});
+// Later:
+fwlaunch::CheckInEvery(0);  // Plugged in: stay connected.
+fwlaunch::CheckInNow();     // Someone pressed a button.
+```
+
+- **The radio is yours to turn off**, in `network`. The SDK calls it before and after each check-in,
+  and does not know about Wi-Fi. Without it, only the connection ends.
+- **With no network** it gives up after a minute, and tries again after a quarter of the time, then
+  half of it. No check-in takes longer than 30 minutes: an update continues in the next one.
+- **The platform knows.** The device says how often it checks in, and a rollout calls it silent only
+  after it missed two check-ins.
+- **Commands** expire after seconds, so they only reach it during a check-in.
+- **Events** still wait in 4 KB of memory. Choose an interval in which yours fit.
+- **Between check-ins** the SDK's thread wakes every 5 seconds for a moment.
+
 ## How updates work
 
 ```mermaid
@@ -206,8 +233,9 @@ build/test/dusk/dusk_device \
 | `--trial-ms MS` | How long new firmware runs before its self-test. 2000 if not set |
 | `--health-every MS` | Time between health reports. 300000 if not set |
 | `--retry-max MS` | Longest wait before connecting again. 5000 if not set |
+| `--check-in MS` | Time between check-ins. Stays connected if not set |
 
-Type `move 40`, `light 50000`, `block 1`, `block 0` or `crash` while it runs. It prints lines such as `[dusk] started 2.1.0`, `[dusk] connected` and `[dusk] position 40 speed 100`.
+Type `move 40`, `light 50000`, `block 1`, `block 0`, `check-in`, `stay` (connected) or `crash` while it runs. It prints lines such as `[dusk] started 2.1.0`, `[dusk] connected` and `[dusk] position 40 speed 100`.
 
 ### Firmware images for it
 

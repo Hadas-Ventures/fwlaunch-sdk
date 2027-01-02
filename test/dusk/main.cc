@@ -157,6 +157,8 @@ void ReadCommands() {
     words >> command >> value;
     if (command == "move") MoveBlind(value > 100 ? 100 : value).IgnoreError();
     if (command == "light") OnLightChange(value);
+    if (command == "stay") fwlaunch::CheckInEvery(0);
+    if (command == "check-in") fwlaunch::CheckInNow();
     if (command == "block") motor.blocked = value != 0;
     if (command == "crash") Crash();
   }
@@ -182,12 +184,14 @@ int Main(std::map<std::string, std::string>& options) {
 
   motor.Start();
   fwlaunch::RegisterService(dusk_service);
+  fwlaunch::CheckInEvery(static_cast<uint32_t>(Number(options["check-in"], 0)));
   const pw::Status status = fwlaunch::Start({
       .self_test = SelfTest,
       .ready_for_update = [] { return !motor.moving(); },
       .trial_ms = static_cast<uint32_t>(Number(options["trial-ms"], 2000)),
       .health_interval_ms = static_cast<uint32_t>(Number(options["health-every"], 300'000)),
       .max_retry_ms = static_cast<uint32_t>(Number(options["retry-max"], 5000)),
+      .network = [](bool on) { std::printf("[dusk] network %s\n", on ? "on" : "off"); },
   });
   PW_CHECK_OK(status);
 
@@ -214,7 +218,8 @@ int main(int argc, char** argv) {
       "host",         "port",      "ca",    "cert",             "key",      "device-id", "product-id",
       "platform-key", "brand-key", "state", "firmware-version", "hardware", "revision"};
   static constexpr const char* kOptional[] = {"crash-after", "fail-self-test", "move-every",
-                                              "trial-ms",    "health-every",   "retry-max"};
+                                              "trial-ms",    "health-every",   "retry-max",
+                                              "check-in"};
   std::map<std::string, std::string> options;
   for (int i = 1; i < argc; ++i) {
     std::string name = argv[i];

@@ -36,6 +36,7 @@ message PlatformMessage {
     // The device should start the previous firmware still saved in its spare slot.
     SwitchBack switch_back = 5;
     LogUpload log_upload = 6;
+    CaughtUp caught_up = 7;
   }
 }
 
@@ -50,6 +51,9 @@ message Hello {
   uint64 config_version = 5;
   // Version in the spare slot, if it can still be started. Empty otherwise.
   string previous_version = 6;
+  // How often a device that saves its battery connects. It disconnects once it is done. Zero
+  // means that it stays connected.
+  uint32 check_in_seconds = 7;
 }
 
 message Health {
@@ -126,6 +130,10 @@ message Manifest {
 message UpdateCheck {
   string release_id = 1;
 }
+
+// Answers an UpdateCheck, after everything else the platform has for the device. A device that
+// does not stay connected can go now.
+message CaughtUp {}
 
 message CancelUpdate {
   string release_id = 1;

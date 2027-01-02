@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 
+#include "check_in.h"
 #include "core.h"
 #include "device/v1/device.pwpb.h"
 #include "dusk.fwlaunch.h"
@@ -882,6 +883,115 @@ TEST(Logs, StayOnTheDeviceUntilAskedFor) {
   device.core->Log(kInfo, ToBytes("after"));
   device.Run(20);
   EXPECT_EQ(device.Of(Kind::kLogs).size(), 1u);
+}
+
+// --- Check-ins -------------------------------------------------------------------
+
+const Bytes kNothingMore = Platform([](auto& encoder) { encoder.GetCaughtUpEncoder(); });
+
+TEST(CheckIn, EndsOnceNothingWaits) {
+  Device device;
+  device.core->SetCheckIn(3'600'500);
+  device.Run(5);
+  EXPECT_EQ(device.Last(Kind::kHello).Int(7), 3601u);
+  // The platform may still have something.
+  EXPECT_FALSE(device.core->Finished());
+  device.Receive(kNothingMore);
+  EXPECT_TRUE(device.core->Finished());
+  device.core->LogEvent(1, {});
+  EXPECT_FALSE(device.core->Finished());
+  device.Run(5);
+  EXPECT_TRUE(device.core->Finished());
+  // The platform learns about a new interval before the device goes.
+  device.core->SetCheckIn(60'000);
+  device.Try([&] { device.core->Tick(true); });
+  EXPECT_FALSE(device.core->Finished());
+  device.Run(5);
+  EXPECT_EQ(device.Last(Kind::kHello).Int(7), 60u);
+  EXPECT_TRUE(device.core->Finished());
+  // Every connection asks again.
+  device.core->OnConnected();
+  device.Run(5);
+  EXPECT_FALSE(device.core->Finished());
+}
+
+bool brand_is_ready = true;
+
+TEST(CheckIn, WaitsForAnUpdateUnlessTheBrandPutsItOff) {
+  self_test_passes = true;
+  brand_is_ready = true;
+  Device device;
+  device.options.ready_for_update = [] { return brand_is_ready; };
+  device.Start(StartReason::kPowerOn);
+  device.core->SetCheckIn(60'000);
+  device.Run(5);
+  Serve(device, Release());
+  device.Receive(kNothingMore);
+  device.Run(3);
+  EXPECT_FALSE(device.core->Finished());
+  brand_is_ready = false;
+  device.Run(3);
+  EXPECT_TRUE(device.core->Finished());
+  brand_is_ready = true;
+  device.Run();
+  EXPECT_EQ(device.Updates(), "1 2 3");
+}
+
+TEST(CheckIn, SendsTheLogsItKept) {
+  Device device;
+  device.core->SetCheckIn(60'000);
+  device.core->Log(kInfo, ToBytes("before"));
+  device.Run(5);
+  const uint64_t until = device.port.UnixTimeMs() + 5000;
+  device.Receive(Platform([&](auto& encoder) {
+    encoder.GetLogUploadEncoder().WriteUntilMs(until).IgnoreError();
+  }));
+  device.Run(5);
+  ASSERT_EQ(device.Of(Kind::kLogs).size(), 1u);
+  EXPECT_GE(device.Of(Kind::kLogs)[0].All(1).size(), 1u);
+}
+
+TEST(CheckIn, KeepsTime) {
+  constexpr uint32_t kDay = 24 * 3'600'000;
+  CheckIn timer;
+  // Without an interval it is always on the network, for however long.
+  EXPECT_TRUE(timer.Wanted(0, 0, false));
+  EXPECT_FALSE(timer.Expired(5 * uint64_t{kDay}));
+  // Unplugged: the time before that does not count.
+  uint64_t now = 5 * uint64_t{kDay};
+  EXPECT_TRUE(timer.Wanted(now, kDay, false));
+  EXPECT_FALSE(timer.Expired(now));
+  timer.End(now, true, 0);
+  EXPECT_FALSE(timer.Wanted(now + kDay - 1, kDay, false));
+  now += kDay;
+  EXPECT_TRUE(timer.Wanted(now, kDay, false));
+  // No network: it gives up after a minute, and tries again sooner than in a day.
+  EXPECT_FALSE(timer.Expired(now + 60'000));
+  EXPECT_TRUE(timer.Expired(now + 60'001));
+  for (const uint32_t wait : {kDay / 4, kDay / 2, kDay, kDay}) {
+    timer.End(now, false, 0);
+    EXPECT_FALSE(timer.Wanted(now + wait - 1, kDay, false));
+    now += wait;
+    EXPECT_TRUE(timer.Wanted(now, kDay, false));
+  }
+  // Something answers all the time, and still it ends.
+  for (int minute = 0; minute <= 30; ++minute) {
+    EXPECT_FALSE(timer.Expired(now + minute * 60'000u));
+    timer.Reached(now + minute * 60'000u);
+  }
+  EXPECT_TRUE(timer.Expired(now + 30 * 60'000u + 1));
+  // At random up to a tenth sooner, and never later.
+  timer.End(now, true, kDay / 10);
+  EXPECT_FALSE(timer.Wanted(now + kDay - kDay / 10 - 1, kDay, false));
+  EXPECT_TRUE(timer.Wanted(now + kDay - kDay / 10, kDay, false));
+  // Asked for, a shorter interval, and plugged in.
+  timer.End(now, true, 0);
+  EXPECT_TRUE(timer.Wanted(now + 1, kDay, true));
+  timer.End(now, true, 0);
+  EXPECT_FALSE(timer.Wanted(now, 1000, false));
+  EXPECT_TRUE(timer.Wanted(now + 1000, 1000, false));
+  timer.End(now, true, 0);
+  EXPECT_TRUE(timer.Wanted(now, 0, false));
 }
 
 TEST(Crash, IsReportedOnceWithItsLogs) {

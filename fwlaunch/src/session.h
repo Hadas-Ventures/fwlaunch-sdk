@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "check_in.h"
 #include "core.h"
 #include "core_mqtt.h"
 
@@ -22,6 +23,8 @@ class Session {
   void Step();
   bool Connect();
   void Disconnect();
+  void SetNetwork(bool on);
+  void EndCheckIn(bool succeeded);
   bool Exchange();
   void OnPacket(MQTTPacketInfo_t* packet, MQTTDeserializedInfo_t* info);
   static int32_t Receive(NetworkContext_t* context, void* data, size_t size);
@@ -31,6 +34,8 @@ class Session {
   Port& port_;
   Connection* connection_ = nullptr;
   std::atomic<bool> connected_ = false;  // Subscribed, so both directions work.
+  CheckIn check_in_;
+  bool network_on_ = false;
   bool refused_ = false;
   uint32_t failures_ = 0;
   uint64_t next_attempt_ms_ = 0;

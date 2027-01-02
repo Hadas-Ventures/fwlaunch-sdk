@@ -14,11 +14,16 @@ extern "C" {
 typedef struct {
   bool (*self_test)(void);        /* May be NULL. */
   bool (*ready_for_update)(void); /* May be NULL. */
+  void (*network)(bool on);       /* May be NULL. See fwlaunch/client.h. */
 } fwlaunch_options_t;
 
 /* Returns whether the SDK started. `options` may be NULL. */
 bool fwlaunch_start(const fwlaunch_options_t* options);
 bool fwlaunch_connected(void);
+
+/* For devices on a battery. See CheckInEvery() in fwlaunch/client.h. */
+void fwlaunch_check_in_every(uint32_t interval_ms);
+void fwlaunch_check_in_now(void);
 
 /* `number` is the flag's field number. Returns 0 for an unknown flag, or one of
  * the other kind: decimals have their own functions. */

@@ -45,6 +45,9 @@ pw::Status Start(const Options& options) {
 
 bool Connected() { return started && GetSession().connected(); }
 
+void CheckInEvery(uint32_t interval_ms) { GetCore().SetCheckIn(interval_ms); }
+void CheckInNow() { GetCore().AskForCheckIn(); }
+
 int64_t flags::internal::Read(uint32_t index, int64_t default_value, bool used) {
   return GetCore().ReadFlag(index, default_value, used);
 }
@@ -96,10 +99,15 @@ extern "C" bool fwlaunch_start(const fwlaunch_options_t* options) {
   if (c_options.ready_for_update != nullptr) {
     converted.ready_for_update = [] { return c_options.ready_for_update(); };
   }
+  converted.network = c_options.network;
   return fwlaunch::Start(converted).ok();
 }
 
 extern "C" bool fwlaunch_connected(void) { return fwlaunch::Connected(); }
+extern "C" void fwlaunch_check_in_every(uint32_t interval_ms) {
+  fwlaunch::CheckInEvery(interval_ms);
+}
+extern "C" void fwlaunch_check_in_now(void) { fwlaunch::CheckInNow(); }
 extern "C" int64_t fwlaunch_flag_get(uint32_t number) {
   return ReadByNumber(number, fwlaunch::flags::Type::kInteger, false);
 }

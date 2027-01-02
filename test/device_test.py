@@ -431,6 +431,29 @@ def main():
     status = broker.expect('update_status', lambda s: s.release_id == 'rel_5')
     assert status.failure == pb.UPDATE_FAILURE_BRAND_SIGNATURE
 
+    step('checks in now and then, and sends what waited')
+    device.cut_power()
+    broker.on_update_check = lambda: pb.PlatformMessage(caught_up=pb.CaughtUp())
+    device = Device(broker.port, check_in=3000)
+    broker.expect('hello', lambda h: h.check_in_seconds == 3)
+
+    def connected(wanted, seconds=10):
+        deadline = time.monotonic() + seconds
+        while broker.subscribed.is_set() != wanted:
+            assert time.monotonic() < deadline, f'Not {"" if wanted else "dis"}connected'
+            time.sleep(0.02)
+
+    connected(False)
+    before = broker.connects
+    device.type('move 30')
+    broker.expect('events')
+    assert broker.connects == before + 1
+    connected(False)
+    device.type('stay')  # As when someone plugs it in.
+    broker.expect('hello', lambda h: h.check_in_seconds == 0)
+    time.sleep(4)
+    assert broker.subscribed.is_set() and broker.connects == before + 2
+
     step('stops when told to')
     device.process.terminate()
     assert device.process.wait(timeout=5) == 128 + signal.SIGTERM

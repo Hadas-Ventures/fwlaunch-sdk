@@ -26,6 +26,10 @@ struct Options {
   uint32_t health_interval_ms = 5 * 60'000;
   // The longest wait between attempts to connect.
   uint32_t max_retry_ms = 5 * 60'000;
+  // Turns the radio or the whole network on and off. Called on the SDK's thread: with true at the
+  // start and before each check-in, and with false when a check-in is over. Need not wait for the
+  // network. Only useful with CheckInEvery().
+  void (*network)(bool on) = nullptr;
 };
 
 // Describes the product. Defined by the generated code.
@@ -45,5 +49,13 @@ pw::Status Start(const Options& options = {});
 
 // Whether the device is connected to the platform now.
 bool Connected();
+
+// Saves a battery: the device connects this often, sends and gets everything that waits, and
+// disconnects. 0, as at the start, keeps it connected. Can change at any time, such as when
+// someone plugs the device in, and may be called before Start(). At most a week.
+void CheckInEvery(uint32_t interval_ms);
+
+// Starts a check-in now, or within a few seconds.
+void CheckInNow();
 
 }  // namespace fwlaunch

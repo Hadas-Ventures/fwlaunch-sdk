@@ -18,6 +18,10 @@ constexpr uint16_t kKeepAliveSeconds = 60;
 constexpr uint32_t kAnswerTimeoutMs = 30'000;
 constexpr uint32_t kIdleWaitMs = 50;
 constexpr uint32_t kStableMs = 30'000;
+// Between check-ins, the thread wakes this often to notice a change.
+constexpr uint64_t kRestMs = 5'000;
+// A check-in is short, so it tries again sooner than a device that stays connected.
+constexpr uint32_t kCheckInRetryMs = 4'000;
 
 Session* active_session = nullptr;
 NetworkContext network_context;
@@ -120,10 +124,32 @@ void Session::Disconnect() {
   core_.NotDelivered();
   // Wait a random time, longer after each failure, so that a whole fleet does
   // not come back at the same moment.
+  uint32_t longest = core_.options().max_retry_ms;
+  if (core_.check_in_ms() > 0) longest = std::min(longest, kCheckInRetryMs);
   const uint32_t limit =
-      std::min<uint64_t>(core_.options().max_retry_ms, uint64_t{1000} << std::min<uint32_t>(failures_, 20));
+      std::min<uint64_t>(longest, uint64_t{1000} << std::min<uint32_t>(failures_, 20));
   next_attempt_ms_ = now + limit / 4 + port_.Random() % (limit + 1);
   ++failures_;
+}
+
+void Session::SetNetwork(bool on) {
+  if (on == network_on_) return;
+  network_on_ = on;
+  if (on) failures_ = 0, next_attempt_ms_ = 0;
+  if (core_.options().network != nullptr) core_.options().network(on);
+}
+
+void Session::EndCheckIn(bool succeeded) {
+  if (succeeded) {
+    PW_LOG_INFO("Checked in");
+    MQTT_Disconnect(&mqtt_);  // So that the platform does not wait for us.
+    connected_ = false;
+  } else {
+    PW_LOG_WARN("Gave up this check-in");
+  }
+  Disconnect();
+  check_in_.End(port_.UptimeMs(), succeeded, port_.Random());
+  SetNetwork(false);
 }
 
 // One round of receiving and sending. False when the connection is finished.
@@ -147,6 +173,19 @@ bool Session::Exchange() {
 }
 
 void Session::Step() {
+  const uint64_t now = port_.UptimeMs();
+  if (!check_in_.Wanted(now, core_.check_in_ms(), core_.TakeCheckInRequest())) {
+    core_.Tick(false);
+    const uint64_t left = check_in_.next_ms() > now ? check_in_.next_ms() - now : 0;
+    port_.SleepMs(static_cast<uint32_t>(std::clamp<uint64_t>(left, 1, kRestMs)));
+    return;
+  }
+  SetNetwork(true);
+  if (connected_ || core_.busy()) check_in_.Reached(now);
+  if (check_in_.Expired(now)) {
+    EndCheckIn(false);
+    return;
+  }
   if (connection_ == nullptr) {
     core_.Tick(false);
     if (port_.UptimeMs() < next_attempt_ms_) {
@@ -163,6 +202,9 @@ void Session::Step() {
     return;
   }
   core_.Tick(connected_);
+  if (core_.check_in_ms() > 0 && connected_ && publish_id_ == 0 && core_.Finished()) {
+    EndCheckIn(true);
+  }
 }
 
 void Session::Run() {
