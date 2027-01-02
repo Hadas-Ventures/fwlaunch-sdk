@@ -132,6 +132,12 @@ void Session::Disconnect() {
   ++failures_;
 }
 
+void Session::HangUp() {
+  MQTT_Disconnect(&mqtt_);  // So that the platform does not wait for us.
+  connected_ = false;
+  Disconnect();
+}
+
 void Session::SetNetwork(bool on) {
   if (on == network_on_) return;
   network_on_ = on;
@@ -142,12 +148,11 @@ void Session::SetNetwork(bool on) {
 void Session::EndCheckIn(bool succeeded) {
   if (succeeded) {
     PW_LOG_INFO("Checked in");
-    MQTT_Disconnect(&mqtt_);  // So that the platform does not wait for us.
-    connected_ = false;
+    HangUp();
   } else {
     PW_LOG_WARN("Gave up this check-in");
+    Disconnect();
   }
-  Disconnect();
   check_in_.End(port_.UptimeMs(), succeeded, port_.Random());
   SetNetwork(false);
 }
@@ -186,6 +191,10 @@ void Session::Step() {
     EndCheckIn(false);
     return;
   }
+  if (core_.busy()) {  // The download's connection does the waiting.
+    core_.Tick(false);
+    return;
+  }
   if (connection_ == nullptr) {
     core_.Tick(false);
     if (port_.UptimeMs() < next_attempt_ms_) {
@@ -195,10 +204,17 @@ void Session::Step() {
     }
     return;
   }
-  // While downloading, that connection does the waiting.
-  wait_ms_ = core_.busy() ? 0 : kIdleWaitMs;
   if (!Exchange()) {
     Disconnect();
+    return;
+  }
+  if (connected_ && publish_id_ == 0 && core_.WantsDownload()) {
+    PW_LOG_INFO("Hanging up to download firmware");
+    HangUp();
+    // Come back as soon as it ends.
+    failures_ = 0;
+    next_attempt_ms_ = 0;
+    core_.StartDownload();
     return;
   }
   core_.Tick(connected_);

@@ -36,7 +36,12 @@ class Core {
   // Loads saved settings and finishes any update. Call once, before the rest.
   void Start(const Options& options);
   void Tick(bool online);
+  // Whether a download is running. Until it ends, only call Tick().
   bool busy() const { return updater_.busy(); }
+  // Whether to hang up now and call StartDownload(). Small chips have no memory for two TLS
+  // connections, so the platform has to wait. Before installing, the device asks it once more.
+  bool WantsDownload() const;
+  void StartDownload() { updater_.StartDownload(); }
 
   void OnConnected();
   void HandleMessage(pw::ConstByteSpan message);
@@ -150,6 +155,7 @@ class Core {
   void PrepareRetained();
   void LoadConfig();
   bool HasLogsToSend();
+  bool TelemetryWaits();  // Events or exposures.
   void HandleConfig(pw::ConstByteSpan message);
   void HandleCommand(pw::ConstByteSpan message);
   void AddLog(const LogHeader& header, pw::ConstByteSpan tokenized);
@@ -166,7 +172,6 @@ class Core {
 
   // Flags.
   std::array<FlagState, kMaxFlags> flags_;
-  std::array<FlagState, kMaxFlags> next_flags_;  // Only while reading a new config.
   uint64_t config_version_ = 0;
   std::array<uint32_t, kMaxFlags> rejected_;
   size_t rejected_count_ = 0;
@@ -209,7 +214,11 @@ class Core {
   uint32_t sent_count_ = 0;     // Events, logs or exposures in it.
   uint32_t sent_evicted_ = 0;   // Of those, how many the ring has pushed out since.
   uint32_t sent_dropped_ = 0;   // Dropped events it reported.
-  std::array<std::byte, kMaxMessageBytes> message_;
+  // Free for other work once the message is handed to the session, which cannot send while a
+  // download runs. So it also holds new flags while they are checked, and firmware on its way to
+  // flash.
+  alignas(8) std::array<std::byte, kMaxMessageBytes> message_;
+  static_assert(kMaxMessageBytes >= kFlashBlockBytes);
 };
 
 // The one Core in the firmware, created on first use.

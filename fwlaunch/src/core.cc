@@ -38,7 +38,7 @@ Core::Core(Port& port, const Product& product)
       product_(product),
       retained_(reinterpret_cast<Retained*>(port.RetainedMemory().data())),
       logs_(retained_->log_state, port.RetainedMemory().subspan(kLogOffset, kLogBytes)),
-      updater_(port, product_id(), options_),
+      updater_(port, product_id(), options_, message_),
       output_(*this),
       channels_{pw::rpc::Channel::Create<kRpcChannel>(&output_)},
       server_(channels_),
@@ -212,8 +212,13 @@ void Core::HandleConfig(pw::ConstByteSpan message) {
   const size_t count = std::min(product_.flags.size(), kMaxFlags);
   uint64_t version = 0;
   size_t rejected_count = 0;
+  // The buffer for messages to send is free to use: nothing is being encoded. The first half is
+  // for the settings to save.
+  constexpr size_t kHalf = kMaxMessageBytes / 2;
+  static_assert(sizeof(uint64_t) + kMaxFlags * sizeof(SavedFlag) <= kHalf);
+  static_assert(kMaxFlags * sizeof(FlagState) <= kHalf);
+  auto* next = reinterpret_cast<FlagState*>(&message_[kHalf]);
   // A flag the platform leaves out goes back to the value in the firmware.
-  std::array<FlagState, kMaxFlags>& next = next_flags_;
   for (size_t i = 0; i < count; ++i) next[i] = {product_.flags[i].default_value, 0, 0};
 
   pw::protobuf::Decoder decoder(message);
@@ -259,8 +264,6 @@ void Core::HandleConfig(pw::ConstByteSpan message) {
   if (!status.IsOutOfRange()) return;  // Damaged: ignore all of it.
 
   bool changed = version != config_version_;
-  // The buffer for messages to send is free to use: nothing is being encoded.
-  static_assert(sizeof(uint64_t) + kMaxFlags * sizeof(SavedFlag) <= kMaxMessageBytes);
   size_t size = sizeof(uint64_t);
   std::memcpy(message_.data(), &version, sizeof(version));
   {
@@ -367,7 +370,7 @@ void Core::Start(const Options& options) {
 }
 
 void Core::Tick(bool online) {
-  updater_.Tick(online);
+  updater_.Tick(online, TelemetryWaits());
   if (port_.UptimeMs() >= next_health_ms_) send_health_ = true;
   // Otherwise the platform would wrongly call the device silent, or never notice that it is.
   if (online && told_check_in_ms_ != check_in_ms_) send_hello_ = true;
@@ -384,8 +387,19 @@ bool Core::Finished() {
       updater_.wants_check() || updater_.wants_network()) {
     return false;
   }
+  if (TelemetryWaits()) return false;
   Guard guard(port_);
-  return exposure_count_ == 0 && events_.count() == 0 && !HasLogsToSend();
+  return !HasLogsToSend();
+}
+
+bool Core::TelemetryWaits() {
+  Guard guard(port_);
+  return exposure_count_ > 0 || events_.count() > 0;
+}
+
+bool Core::WantsDownload() const {
+  return caught_up_ && !send_hello_ && !send_config_applied_ && !send_crash_ &&
+         result_count_ == 0 && sent_ == Sent::kNothing && updater_.wants_download();
 }
 
 void Core::OnConnected() {

@@ -23,6 +23,7 @@ class Session {
   void Step();
   bool Connect();
   void Disconnect();
+  void HangUp();  // Disconnects on purpose.
   void SetNetwork(bool on);
   void EndCheckIn(bool succeeded);
   bool Exchange();

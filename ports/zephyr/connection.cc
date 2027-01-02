@@ -8,11 +8,11 @@
 #if CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN < 16384
 #error "Set CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384. File servers send that much at a time"
 #endif
-#if CONFIG_MBEDTLS_HEAP_SIZE < 70000
-#error "Set CONFIG_MBEDTLS_HEAP_SIZE=80000, for a connection to the platform and a download"
+#if CONFIG_MBEDTLS_HEAP_SIZE < 52000
+#error "Set CONFIG_MBEDTLS_HEAP_SIZE=52000 or more, for one connection at a time"
 #endif
 #if defined(CONFIG_FWLAUNCH_OPENTHREAD) && CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT < 32
-#error "Set CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32. Two TLS connections and OpenThread share them"
+#error "Set CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32. TLS and OpenThread share them"
 #endif
 
 namespace fwlaunch::zephyr {

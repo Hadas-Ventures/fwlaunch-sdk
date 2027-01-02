@@ -135,6 +135,8 @@ struct Release {
   }
 };
 
+const Bytes kNothingMore = Platform([](auto& encoder) { encoder.GetCaughtUpEncoder(); });
+
 bool self_test_passes = true;
 
 // A device that keeps running through restarts and power cuts, with a platform
@@ -151,6 +153,8 @@ class Device {
       .self_test = [] { return self_test_passes ? pw::OkStatus() : pw::Status::Internal(); },
       .trial_ms = 1000};
   bool online = true;
+  bool connected = false;
+  bool says_caught_up = true;  // In answer to an update check, as the platform does.
   int starts = 0;
 
   void Start(StartReason reason) {
@@ -160,6 +164,7 @@ class Device {
     port.Boot(reason);
     core = std::make_unique<Core>(port, kProduct);
     core->Start(options);
+    connected = online;
     if (online) core->OnConnected();
   }
   // Survives anything thrown by the port, as a real device would.
@@ -181,8 +186,7 @@ class Device {
     for (int i = 0; i < rounds; ++i) {
       Try([&] {
         port.uptime += 100;
-        if (online) Exchange();
-        core->Tick(online);
+        Step();
       });
     }
   }
@@ -215,6 +219,26 @@ class Device {
   }
 
  private:
+  // The same order as in Session::Step().
+  void Step() {
+    if (!online || core->busy()) {
+      connected = false;
+      core->Tick(false);
+      return;
+    }
+    if (!connected) {
+      connected = true;
+      core->NotDelivered();
+      core->OnConnected();
+    }
+    Exchange();
+    if (core->WantsDownload()) {
+      connected = false;
+      core->StartDownload();
+      return;
+    }
+    core->Tick(true);
+  }
   void Exchange() {
     const pw::ConstByteSpan bytes = core->NextMessage();
     if (bytes.empty()) return;
@@ -225,7 +249,9 @@ class Device {
     EXPECT_TRUE(decoder.ReadBytes(&body).ok());
     sent.push_back({kind, Bytes(body.begin(), body.end())});
     core->Delivered();
-    if (sent.back().kind == Kind::kUpdateCheck && offer) core->HandleMessage(offer->Offer());
+    if (sent.back().kind != Kind::kUpdateCheck) return;
+    if (offer) core->HandleMessage(offer->Offer());
+    if (says_caught_up) core->HandleMessage(kNothingMore);
   }
 };
 
@@ -378,6 +404,28 @@ TEST(Update, AsksForANewLinkWhenRefused) {
   device.Run();
   EXPECT_GT(device.Of(Kind::kUpdateCheck).size(), before + 1);
   EXPECT_EQ(device.Updates(), "1 2 3");
+}
+
+// Two TLS connections do not fit on small chips, and the memory for messages is shared too.
+TEST(Update, HangsUpToDownload) {
+  self_test_passes = true;
+  Device device;
+  device.says_caught_up = false;
+  Serve(device, Release{});
+  device.Run(20);
+  EXPECT_TRUE(device.port.server.requests.empty());  // The answer to its check is on its way.
+  EXPECT_EQ(device.Updates(), "1");
+  device.Receive(kNothingMore);
+  for (int i = 0; i < 100 && !device.core->busy(); ++i) device.Run(1);
+  ASSERT_TRUE(device.core->busy());
+  EXPECT_FALSE(device.connected);
+  const size_t hellos = device.Of(Kind::kHello).size();
+  device.core->LogEvent(1, {});
+  device.says_caught_up = true;
+  device.Run();
+  EXPECT_EQ(device.Updates(), "1 2 3");
+  EXPECT_GT(device.Of(Kind::kHello).size(), hellos);
+  EXPECT_EQ(device.Of(Kind::kEvents).size(), 1u);
 }
 
 TEST(Update, RefusesTheWrongFile) {
@@ -887,10 +935,10 @@ TEST(Logs, StayOnTheDeviceUntilAskedFor) {
 
 // --- Check-ins -------------------------------------------------------------------
 
-const Bytes kNothingMore = Platform([](auto& encoder) { encoder.GetCaughtUpEncoder(); });
 
 TEST(CheckIn, EndsOnceNothingWaits) {
   Device device;
+  device.says_caught_up = false;
   device.core->SetCheckIn(3'600'500);
   device.Run(5);
   EXPECT_EQ(device.Last(Kind::kHello).Int(7), 3601u);
@@ -926,8 +974,6 @@ TEST(CheckIn, WaitsForAnUpdateUnlessTheBrandPutsItOff) {
   device.core->SetCheckIn(60'000);
   device.Run(5);
   Serve(device, Release());
-  device.Receive(kNothingMore);
-  device.Run(3);
   EXPECT_FALSE(device.core->Finished());
   brand_is_ready = false;
   device.Run(3);

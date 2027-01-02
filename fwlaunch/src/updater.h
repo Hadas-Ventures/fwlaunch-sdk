@@ -20,15 +20,20 @@ class Updater {
     UpdateFailure failure = UpdateFailure::kNone;
   };
 
-  Updater(Port& port, std::string_view product_id, const Options& options)
-      : port_(port), product_id_(product_id), options_(options), download_(port) {}
+  // `block` holds kFlashBlockBytes. It is in use during a call, and while busy().
+  Updater(Port& port, std::string_view product_id, const Options& options, pw::ByteSpan block)
+      : port_(port), product_id_(product_id), options_(options), download_(port), block_(block) {}
 
   // Works out what happened before this start. Call once.
   void Boot();
-  // Does at most a little work. `online` is whether we can reach the platform.
-  void Tick(bool online);
-  // Whether to call Tick again straight away.
+  // Does at most a little work. `online` is whether we can reach the platform, and `telemetry`
+  // whether some waits to be sent, which a restart would lose.
+  void Tick(bool online, bool telemetry);
+  // Whether a download is running. Call Tick again straight away.
   bool busy() const { return stage_ == Stage::kDownloading && download_.open(); }
+  // Whether only StartDownload() is left to do.
+  bool wants_download() const;
+  void StartDownload();
 
   // Whether an update still needs the platform or a server now.
   bool wants_network() const;
@@ -78,7 +83,7 @@ class Updater {
               UpdateFailure failure = UpdateFailure::kNone);
   void RememberFailure(UpdateState state, UpdateFailure failure);
   void FinishConfirmed();
-  void DownloadStep(bool online);
+  void DownloadStep();
   void DownloadTrouble(pw::Status status);
   bool HashMatches();
   void InstallNow();
@@ -112,7 +117,7 @@ class Updater {
   SwitchRecord switch_{};
   char confirmed_[kMaxIdBytes + 1] = {};  // The last release reported as confirmed.
 
-  std::array<std::byte, kFlashBlockBytes> block_;
+  const pw::ByteSpan block_;
   size_t block_size_ = 0;
 
   std::array<Status, 4> statuses_;

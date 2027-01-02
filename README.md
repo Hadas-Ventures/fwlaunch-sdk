@@ -151,9 +151,8 @@ fwlaunch::zephyr::Init(fwlaunch::zephyr::ConfigFrom(*factory, platform_roots, do
 ```
 
 The roots are the certificate authorities of the platform and of the server firmware is
-downloaded from, used when the factory data names none. Give each connection only its own: both
-are open during a download, and each keeps a copy of its roots in mbedTLS's heap. Six roots for
-each made the ESP32-C3's 80 KB heap run out while checking the download server.
+downloaded from, used when the factory data names none. Give each connection only its own,
+because it keeps a copy of its roots in mbedTLS's heap while it is open.
 
 `west fwlaunch factory` does what a factory station does, one device after another. It makes the device's key, gets its certificate with a
 factory API key, writes the factory data, and flashes the device with your firmware. Each
@@ -177,6 +176,23 @@ Copy `ports/template/` and fill in each function. `fwlaunch/port.h` says what ea
 - **The boot loader** must go back by itself if new firmware restarts before it confirms.
 - **Retained memory** must keep its content through a crash, so the next start can report it.
 - **TLS** must check the server's certificate and name.
+
+## Memory
+
+On an ESP32-C3 with Zephyr, the SDK itself takes 33 KB of RAM: 15 KB of state and messages, 6 KB
+for its thread, 5 KB for the connection, 4 KB for logs that survive a crash, and 2 KB for the
+factory data. TLS needs a heap of its own, `CONFIG_MBEDTLS_HEAP_SIZE`, of at least 52000 bytes for
+its one connection. Logs are [tokenized](https://pigweed.dev/pw_tokenizer/), so their text takes no
+memory in the device at all.
+
+To save more in Zephyr:
+
+- **Asserts** put their text in the firmware, and the kernel's code is often in RAM. Crash reports
+  have the address anyway, so set `CONFIG_ASSERT_NO_COND_INFO`, `CONFIG_ASSERT_NO_FILE_INFO` and
+  `CONFIG_ASSERT_NO_MSG_INFO`. In one product that freed 3 KB of RAM and 86 KB of flash.
+- **The console:** leave `CONFIG_SHELL` and `CONFIG_LOG` out of what you sell. `PW_LOG` lines and
+  commands work through the platform without them.
+- **Buffers:** Zephyr sizes its network for more connections than the SDK's one.
 
 ## Devices on a battery
 
@@ -219,6 +235,7 @@ stateDiagram-v2
   Trial --> RolledBack: Self-test fails or it restarts
 ```
 
+- **One connection at a time:** the device hangs up to download, and connects again to ask whether to install. Until then it is offline: no logs, commands or new flags reach it, and events wait.
 - **Checks before downloading:** platform signature, expiry, product, hardware, revision, version, your signature, size.
 - **Checks before installing:** the hash, a fresh offer from the platform, and both signatures again.
 - **Asking again:** the device sends `UpdateCheck` after connecting, before installing (every 60 seconds until answered), and when a download link is refused.

@@ -239,7 +239,7 @@ std::string_view Updater::check_release_id() const { return manifest_.release_id
 
 void Updater::OnConnected() {
   wants_check_ = stage_ != Stage::kTrial && stage_ != Stage::kRestarting;
-  next_step_ms_ = 0;
+  if (trouble_ == 0) next_step_ms_ = 0;
 }
 
 void Updater::OnManifest(pw::ConstByteSpan bytes, pw::ConstByteSpan signature) {
@@ -284,11 +284,10 @@ void Updater::OnManifest(pw::ConstByteSpan bytes, pw::ConstByteSpan signature) {
                                offered.sha256.begin(), offered.sha256.end());
   if (same) {
     const bool renamed = manifest_.release_id != offered.release_id;
-    // A download already running does not need the new link.
     SaveManifest(bytes, signature);
     if (renamed) Report(manifest_.release_id, UpdateState::kDownloading);
     fresh_ = stage_ == Stage::kChecking;
-    next_step_ms_ = 0;
+    if (trouble_ == 0) next_step_ms_ = 0;  // Otherwise, a server with a problem gets a rest.
     return;
   }
   Forget();
@@ -345,7 +344,7 @@ bool Updater::wants_network() const {
   return false;
 }
 
-void Updater::Tick(bool online) {
+void Updater::Tick(bool online, bool telemetry) {
   const uint64_t now = port_.UptimeMs();
   if (waiting_for_clock_ && port_.UnixTimeMs() != 0) {
     waiting_for_clock_ = false;
@@ -369,7 +368,9 @@ void Updater::Tick(bool online) {
       TrialStep();
       return;
     case Stage::kDownloading:
-      if (now >= next_step_ms_) DownloadStep(online);
+      if (download_.open() || (progress_.written == manifest_.size && now >= next_step_ms_)) {
+        DownloadStep();
+      }
       return;
     case Stage::kChecking:
       if (fresh_) {
@@ -380,7 +381,7 @@ void Updater::Tick(bool online) {
       }
       return;
     case Stage::kRestarting:
-      if (status_count_ == 0 || !online || now >= next_step_ms_) port_.Restart(false);
+      if ((status_count_ == 0 && !telemetry) || !online || now >= next_step_ms_) port_.Restart(false);
       return;
   }
 }
@@ -399,27 +400,32 @@ void Updater::DownloadTrouble(pw::Status status) {
   next_step_ms_ = port_.UptimeMs() + (500u << std::min<uint32_t>(trouble_, 7));
 }
 
-void Updater::DownloadStep(bool online) {
-  if (progress_.written < manifest_.size) {
-    if (!download_.open()) {
-      if (!online || !Ready()) return;
-      if (!started_writing_) {
-        if (!port_.ClearSpare().ok()) {
-          Fail(UpdateFailure::kFlash, false);
-          return;
-        }
-        started_writing_ = true;
-      }
-      if (pw::Status status = download_.Open(manifest_.url, progress_.written, manifest_.size);
-          !status.ok()) {
-        DownloadTrouble(status);
-        return;
-      }
-      block_size_ = 0;
+bool Updater::wants_download() const {
+  return stage_ == Stage::kDownloading && !download_.open() && !wants_check_ &&
+         status_count_ == 0 && progress_.written < manifest_.size &&
+         port_.UptimeMs() >= next_step_ms_ && Ready();
+}
+
+void Updater::StartDownload() {
+  if (!started_writing_) {
+    if (!port_.ClearSpare().ok()) {
+      Fail(UpdateFailure::kFlash, false);
+      return;
     }
+    started_writing_ = true;
+  }
+  block_size_ = 0;
+  if (pw::Status status = download_.Open(manifest_.url, progress_.written, manifest_.size);
+      !status.ok()) {
+    DownloadTrouble(status);
+  }
+}
+
+void Updater::DownloadStep() {
+  if (progress_.written < manifest_.size) {
     const size_t wanted = std::min<size_t>(kFlashBlockBytes, manifest_.size - progress_.written);
     const pw::StatusWithSize result =
-        download_.Read(pw::ByteSpan(block_).first(wanted).subspan(block_size_), 100);
+        download_.Read(block_.first(wanted).subspan(block_size_), 100);
     if (!result.ok()) {
       DownloadTrouble(result.status());
       return;
@@ -463,7 +469,7 @@ bool Updater::HashMatches() {
   port_.HashStart();
   for (uint32_t offset = 0; offset < manifest_.size;) {
     const size_t size = std::min<size_t>(block_.size(), manifest_.size - offset);
-    if (!port_.ReadSpare(offset, pw::ByteSpan(block_).first(size)).ok()) return false;
+    if (!port_.ReadSpare(offset, block_.first(size)).ok()) return false;
     port_.HashUpdate(pw::ConstByteSpan(block_).first(size));
     offset += static_cast<uint32_t>(size);
   }

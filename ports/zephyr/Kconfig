@@ -63,7 +63,18 @@ config FWLAUNCH_BOOTLOADER_BYTES
 
 config FWLAUNCH_STACK_SIZE
 	int "Stack for the SDK's thread, in bytes"
-	default 10240
+	default 6144
+	help
+	  Your flags, commands, self-test and ready_for_update run on it too. An ESP32-C3
+	  used 3000 bytes while connected. `kernel thread stacks` in Zephyr's shell shows
+	  what yours needs.
+
+config FWLAUNCH_FACTORY_TEXT_BYTES
+	int "Memory for the text of the factory data, in bytes"
+	default 2048
+	help
+	  The device's certificate and key take most of it, about 1.2 KB with a certificate
+	  from fwlaunch. The linker leaves it out if ReadFactory() is not used.
 
 config FWLAUNCH_THREAD_PRIORITY
 	int "Priority of the SDK's thread"
@@ -116,7 +127,7 @@ configdefault NVS_LOOKUP_CACHE
 	default y
 
 configdefault NET_SOCKETS_TLS_MAX_CONTEXTS
-	default 2
+	default 1
 
 configdefault TLS_MAX_CREDENTIALS_NUMBER
 	default 8

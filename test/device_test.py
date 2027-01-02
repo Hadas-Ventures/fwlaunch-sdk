@@ -141,8 +141,10 @@ class Broker:
                 message = pb.DeviceMessage.FromString(body[4 + topic_size:])
                 self.send(connection, b'\x40\x02' + body[2 + topic_size:4 + topic_size])
                 self.messages.put(message)
-                if message.HasField('update_check') and self.on_update_check:
-                    self.publish(self.on_update_check())
+                if message.HasField('update_check'):
+                    if self.on_update_check:
+                        self.publish(self.on_update_check())
+                    self.publish(pb.PlatformMessage(caught_up=pb.CaughtUp()))
             elif kind == 0xC0:  # PINGREQ
                 self.send(connection, b'\xd0\x00')
 
@@ -433,7 +435,6 @@ def main():
 
     step('checks in now and then, and sends what waited')
     device.cut_power()
-    broker.on_update_check = lambda: pb.PlatformMessage(caught_up=pb.CaughtUp())
     device = Device(broker.port, check_in=3000)
     broker.expect('hello', lambda h: h.check_in_seconds == 3)
 
