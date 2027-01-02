@@ -38,7 +38,7 @@ class CheckIn {
   // Ends a check-in. After a failure the next comes sooner, then less so each time.
   void End(uint64_t now, bool succeeded, uint32_t random) {
     active_ = false;
-    failures_ = succeeded ? 0 : std::min(failures_ + 1, 3u);
+    failures_ = succeeded ? 0 : std::min<uint32_t>(failures_ + 1, 3);
     const uint32_t wait = succeeded ? interval_ms_ : interval_ms_ >> (3 - failures_);
     // Up to a tenth sooner, never later: a whole fleet can start at once after a power cut.
     next_ms_ = now + wait - random % (wait / 10 + 1);
